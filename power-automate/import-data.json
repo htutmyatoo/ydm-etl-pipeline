@@ -1,0 +1,963 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ydm_sharedcommondataserviceforapps_65d22"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_excelonlinebusiness": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ydm_sharedexcelonlinebusiness_1e080"
+        },
+        "api": {
+          "name": "shared_excelonlinebusiness"
+        }
+      },
+      "shared_onedriveforbusiness": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ydm_sharedonedriveforbusiness_42ed3"
+        },
+        "api": {
+          "name": "shared_onedriveforbusiness"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "When_a_row_is_added,_modified_or_deleted": {
+          "metadata": {
+            "operationMetadataId": "48eb65b3-d7b8-47ac-96b3-7a73f6c75d23"
+          },
+          "type": "OpenApiConnectionWebhook",
+          "inputs": {
+            "parameters": {
+              "subscriptionRequest/message": 3,
+              "subscriptionRequest/entityname": "ydm_importbatch",
+              "subscriptionRequest/scope": 4,
+              "subscriptionRequest/filteringattributes": "ydm_request",
+              "subscriptionRequest/filterexpression": "ydm_request eq 'Submit' or ydm_request eq 'Confirm' or ydm_request eq 'Cancel'"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+              "operationId": "SubscribeWebhookTrigger",
+              "connectionName": "shared_commondataserviceforapps"
+            }
+          },
+          "runtimeConfiguration": {
+            "concurrency": {
+              "runs": 1
+            }
+          }
+        }
+      },
+      "actions": {
+        "Get_Import_Batch": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "ef7dfff3-5333-4b4f-9a61-a5476a1446ea"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "entityName": "ydm_importbatchs",
+              "recordId": "@triggerBody()?['ydm_importbatchid']"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+              "operationId": "GetItem",
+              "connectionName": "shared_commondataserviceforapps"
+            }
+          }
+        },
+        "Import_Configuration": {
+          "runAfter": {
+            "Resolve_Import_Owner_Team": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "2658b696-c612-4b13-b315-60063141cb2a"
+          },
+          "type": "Compose",
+          "inputs": "@setProperty(\n  setProperty(\n    json('{\n      \"executeWrites\": true,\n      \"executorMode\": \"generic\",\n      \"primaryRuleApproved\": true,\n      \"incidentWritesApproved\": true,\n      \"navigation\": {\n        \"ydm_persons\": {\n          \"ydm_agencyid\": \"ydm_agencyid\",\n          \"ownerid\": \"ownerid\"\n        },\n        \"ydm_addresses\": {\n          \"ydm_agencyid\": \"ydm_agencyid\",\n          \"ownerid\": \"ownerid\",\n          \"ydm_sectorid\": \"ydm_sectorid\"\n        },\n        \"ydm_personaddresses\": {\n          \"ydm_agencyid\": \"ydm_agencyid\",\n          \"ownerid\": \"ownerid\",\n          \"ydm_personid\": \"ydm_personid\",\n          \"ydm_addressid\": \"ydm_addressid\"\n        },\n        \"ydm_incidents\": {\n          \"ydm_agencyid\": \"ydm_agencyid\",\n          \"ownerid\": \"ownerid\",\n          \"ydm_addressid\": \"ydm_addressid\",\n          \"ydm_sectorid\": \"ydm_sectorid\",\n          \"ydm_workstream\": \"ydm_Workstream\"\n        },\n        \"ydm_incidentinvolvements\": {\n          \"ydm_agencyid\": \"ydm_agencyid\",\n          \"ownerid\": \"ownerid\",\n          \"ydm_incidentid\": \"ydm_incidentid\",\n          \"ydm_personid\": \"ydm_personid\",\n          \"ydm_sectorid\": \"ydm_sectorid\"\n        }\n      },\n      \"peopleMapping\": {\n        \"source_id\": \"Person Ref\",\n        \"first_name\": \"Forename\",\n        \"last_name\": \"Surname\",\n        \"dob\": \"DOB\",\n        \"gender\": \"Sex\",\n        \"education\": \"Education\",\n        \"address_line1\": \"Home Address\",\n        \"town\": \"Town\",\n        \"postcode\": \"Postal Code\",\n        \"address_type\": \"Address Type\",\n        \"sector\": \"Area\"\n      },\n      \"incidentsMapping\": {\n        \"source_id\": \"Event_ID\",\n        \"incident_number\": \"Incident_Number\",\n        \"occurred_on\": \"Occurred\",\n        \"incident_type\": \"Category\",\n        \"workstream\": \"Operation\",\n        \"sector\": \"Area\",\n        \"location_text\": \"Location\",\n        \"incident_status\": \"Status\",\n        \"person_source_id\": \"Person_Ref\",\n        \"first_name\": \"Person_Forename\",\n        \"last_name\": \"Person_Surname\",\n        \"dob\": \"Person_DOB\",\n        \"role\": \"Role\",\n        \"address_line1\": \"Address Line 1\",\n        \"town\": \"Town\",\n        \"postcode\": \"Postcode\"\n      }\n    }'),\n    'approvedAgencyId',\n    toLower(\n      coalesce(\n        body('Get_Import_Batch')?['_ydm_agency_value'],\n        ''\n      )\n    )\n  ),\n  'ownerTeamId',\n  if(\n    equals(\n      length(body('Resolve_Import_Owner_Team')?['value']),\n      1\n    ),\n    coalesce(\n      body('Resolve_Import_Owner_Team')?['value']?[0]?['teamid'],\n      ''\n    ),\n    ''\n  )\n)"
+        },
+        "Resolve_Import_Owner_Team": {
+          "runAfter": {
+            "Get_Import_Batch": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "85a7a94e-d989-42cc-9c0d-271edabfb5be"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "organization": "https://orga8b74861.crm11.dynamics.com",
+              "entityName": "teams",
+              "fetchXml": "@concat(\n  '<fetch top=\"2\">\n    <entity name=\"team\">\n      <attribute name=\"teamid\"/>\n      <attribute name=\"name\"/>\n      <filter type=\"and\">\n        <condition attribute=\"teamtype\" operator=\"eq\" value=\"0\"/>\n        <condition attribute=\"isdefault\" operator=\"eq\" value=\"0\"/>\n      </filter>\n      <link-entity name=\"businessunit\"\n                   from=\"businessunitid\"\n                   to=\"businessunitid\">\n        <link-entity name=\"ydm_agency\"\n                     from=\"ydm_businessunitid\"\n                     to=\"businessunitid\">\n          <filter type=\"and\">\n            <condition attribute=\"ydm_agencyid\" operator=\"eq\" value=\"',\n            if(\n              empty(body('Get_Import_Batch')?['_ydm_agency_value']),\n              '00000000-0000-0000-0000-000000000000',\n              body('Get_Import_Batch')?['_ydm_agency_value']\n            ),\n            '\"/>\n            <condition attribute=\"ydm_isactive\" operator=\"eq\" value=\"1\"/>\n          </filter>\n        </link-entity>\n      </link-entity>\n      <link-entity name=\"teamroles\"\n                   from=\"teamid\"\n                   to=\"teamid\"\n                   intersect=\"true\">\n        <link-entity name=\"role\"\n                     from=\"roleid\"\n                     to=\"roleid\">\n          <filter>\n            <condition attribute=\"name\"\n                       operator=\"eq\"\n                       value=\"YDM Record Owner\"/>\n          </filter>\n        </link-entity>\n      </link-entity>\n    </entity>\n  </fetch>'\n)"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+              "operationId": "ListRecordsWithOrganization",
+              "connectionName": "shared_commondataserviceforapps"
+            }
+          }
+        },
+        "Initialize_Lookup_Results": {
+          "runAfter": {
+            "Import_Configuration": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "305ff9fb-499d-4b44-8c1a-afa507073d68"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "LookupResults",
+                "type": "array",
+                "value": "@json('[]')"
+              }
+            ]
+          }
+        },
+        "Initialize_Write_Results": {
+          "runAfter": {
+            "Initialize_Lookup_Results": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "121aa213-9ff1-4efc-89ce-2be593bb1e1f"
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "WriteResults",
+                "type": "array",
+                "value": "@json('[{\"id\":\"start\",\"status\":\"succeeded\",\"recordId\":\"\"}]')"
+              }
+            ]
+          }
+        },
+        "Route_Request": {
+          "runAfter": {
+            "Initialize_Write_Results": [
+              "Succeeded"
+            ]
+          },
+          "cases": {
+            "Case:_Submit": {
+              "case": "Submit",
+              "actions": {
+                "Can_Submit": {
+                  "actions": {
+                    "Validate_Import": {
+                      "actions": {
+                        "Set_Validating": {
+                          "metadata": {
+                            "operationMetadataId": "82a9090a-cdc5-49c6-8b1d-8ac4aa9acfc4"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "organization": "https://orga8b74861.crm11.dynamics.com",
+                              "entityName": "ydm_importbatchs",
+                              "recordId": "@triggerBody()?['ydm_importbatchid']",
+                              "item/ydm_importedrecords": 0,
+                              "item/ydm_processingstatus": "Validating",
+                              "item/ydm_request": "None"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                              "operationId": "UpdateOnlyRecordWithOrganization",
+                              "connectionName": "shared_commondataserviceforapps"
+                            }
+                          }
+                        },
+                        "Extract_Data": {
+                          "runAfter": {
+                            "Set_Validating": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "d89a0d59-50c6-4f3a-8390-95149a0689df"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "organization": "https://orga8b74861.crm11.dynamics.com",
+                              "entityName": "ydm_importbatchs",
+                              "recordId": "@triggerBody()?['ydm_importbatchid']",
+                              "fileImageFieldName": "ydm_file"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                              "operationId": "GetEntityFileImageFieldContentWithOrganization",
+                              "connectionName": "shared_commondataserviceforapps"
+                            }
+                          }
+                        },
+                        "Transform_Data": {
+                          "runAfter": {
+                            "Is_Excel_File": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND": "/YDM-ETL-Processor.xlsx",
+                            "tableId": null,
+                            "operationMetadataId": "a29327c5-25f1-4c8b-908c-30b253b73d32"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "source": "me",
+                              "drive": "b!yK0R82ORYkaHo5XP5YxevIqkcHd0SARMjgCaUIqgezDVmZwbxA74TLAg3qN0muRf",
+                              "file": "@if(\n  endsWith(\n    toLower(body('Get_Import_Batch')?['ydm_file_name']),\n    '.xlsx'\n  ),\n  actions('Stage_Excel_Workbook')?['outputs']?['body']?['Id'],\n  '01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND'\n)",
+                              "scriptId": "ms-officescript%3A%2F%2Fonedrive_business_itemlink%2F01OKVTDDEO3UOMYSBZBJAZSGQBI62ZUZFA",
+                              "ScriptParameters/format": "@if(\n  or(\n    endsWith(toLower(body('Get_Import_Batch')?['ydm_file_name']), '.csv'),\n    endsWith(toLower(body('Get_Import_Batch')?['ydm_file_name']), '.json'),\n    endsWith(toLower(body('Get_Import_Batch')?['ydm_file_name']), '.xlsx')\n  ),\n  toLower(last(split(body('Get_Import_Batch')?['ydm_file_name'], '.'))),\n  'unsupported'\n)",
+                              "ScriptParameters/rawText": "@if(\n  endsWith(\n    toLower(body('Get_Import_Batch')?['ydm_file_name']),\n    '.xlsx'\n  ),\n  '',\n  base64ToString(body('Extract_Data')?['$content'])\n)",
+                              "ScriptParameters/recordType": "@body('Get_Import_Batch')?['ydm_recordtype']",
+                              "ScriptParameters/mappingJson": "@string(\n    if(\n        equals(body('Get_Import_Batch')?['ydm_recordtype'],'People'),\n        outputs('Import_Configuration')?['peopleMapping'],\n        outputs('Import_Configuration')?['incidentsMapping']\n    )\n)"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness",
+                              "operationId": "RunScriptProd",
+                              "connectionName": "shared_excelonlinebusiness"
+                            }
+                          }
+                        },
+                        "Save_Validation_Results": {
+                          "runAfter": {
+                            "Transform_Data": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "e5c02512-6344-4c8a-8809-f3359d87335b"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "organization": "https://orga8b74861.crm11.dynamics.com",
+                              "entityName": "ydm_importbatchs",
+                              "recordId": "@triggerBody()?['ydm_importbatchid']",
+                              "item/ydm_importedrecords": "@0",
+                              "item/ydm_processingstatus": "@if(\n    greater(\n        json(body('Transform_Data')?['result'])?['accepted'],\n        0\n    ),\n    'Awaiting confirmation',\n    'Failed'\n)",
+                              "item/ydm_rejectedrecords": "@json(body('Transform_Data')?['result'])?['rejected']",
+                              "item/ydm_request": "None",
+                              "item/ydm_totalrecords": "@json(body('Transform_Data')?['result'])?['total']",
+                              "item/ydm_validrecords": "@json(body('Transform_Data')?['result'])?['accepted']",
+                              "item/ydm_validationresult": "@string(\n    setProperty(\n        setProperty(\n            setProperty(\n                json(body('Transform_Data')?['result']),\n                'batchId',\n                triggerBody()?['ydm_importbatchid']\n            ),\n            'agencyId',\n            body('Get_Import_Batch')?['_ydm_agency_value']\n        ),\n        'fileName',\n        body('Get_Import_Batch')?['ydm_file_name']\n    )\n)"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                              "operationId": "UpdateOnlyRecordWithOrganization",
+                              "connectionName": "shared_commondataserviceforapps"
+                            }
+                          }
+                        },
+                        "Is_Excel_File": {
+                          "actions": {
+                            "Stage_Excel_Workbook": {
+                              "metadata": {
+                                "operationMetadataId": "81acdd3b-592a-410d-aeb1-42bd1a4aa67e"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "parameters": {
+                                  "folderPath": "/YDM-ETL-Staging",
+                                  "name": "@concat(\n  'ydm-import-',\n  triggerBody()?['ydm_importbatchid'],\n  '-',\n  guid(),\n  '.xlsx'\n)",
+                                  "body": "@base64ToBinary(\n  body('Extract_Data')?['$content']\n)"
+                                },
+                                "host": {
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+                                  "operationId": "CreateFile",
+                                  "connectionName": "shared_onedriveforbusiness"
+                                }
+                              },
+                              "runtimeConfiguration": {
+                                "contentTransfer": {
+                                  "transferMode": "Chunked"
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Extract_Data": [
+                              "Succeeded"
+                            ]
+                          },
+                          "else": {
+                            "actions": {}
+                          },
+                          "expression": {
+                            "and": [
+                              {
+                                "equals": [
+                                  "@endsWith(\n  toLower(body('Get_Import_Batch')?['ydm_file_name']),\n  '.xlsx'\n)",
+                                  "@true"
+                                ]
+                              }
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "b96b7c07-2673-4af3-af75-61290fba8e3c"
+                          },
+                          "type": "If"
+                        }
+                      },
+                      "metadata": {
+                        "operationMetadataId": "82c07483-e9cc-4400-85b3-ced03cc7bd1d"
+                      },
+                      "type": "Scope"
+                    },
+                    "Handle_Validation_Failure": {
+                      "actions": {
+                        "Mark_Validation_Failed": {
+                          "metadata": {
+                            "operationMetadataId": "cf1d7af0-db26-4585-834e-89ced730302c"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "entityName": "ydm_importbatchs",
+                              "recordId": "@triggerBody()?['ydm_importbatchid']",
+                              "item/ydm_processingstatus": "Failed",
+                              "item/ydm_request": "None",
+                              "item/ydm_validationresult": "{\"version\":2,\"error\":\"Validation failed; see restricted run history\"}"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                              "operationId": "UpdateOnlyRecord",
+                              "connectionName": "shared_commondataserviceforapps"
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {
+                        "Validate_Import": [
+                          "TimedOut",
+                          "Failed"
+                        ]
+                      },
+                      "metadata": {
+                        "operationMetadataId": "a447bf77-9a90-4e27-b9dd-27779ac68e1b"
+                      },
+                      "type": "Scope"
+                    }
+                  },
+                  "else": {
+                    "actions": {}
+                  },
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@and(\n    equals(\n        body('Get_Import_Batch')?['ydm_processingstatus'],\n        'Draft'\n    ),\n    equals(\n        body('Get_Import_Batch')?['ydm_request'],\n        'Submit'\n    ),\n    not(empty(outputs('Import_Configuration')?['approvedAgencyId'])),\n    not(empty(outputs('Import_Configuration')?['ownerTeamId'])),\n    or(\n        equals(body('Get_Import_Batch')?['ydm_recordtype'],'People'),\n        equals(body('Get_Import_Batch')?['ydm_recordtype'],'Incidents')\n    )\n)",
+                          "@true"
+                        ]
+                      }
+                    ]
+                  },
+                  "metadata": {
+                    "operationMetadataId": "364d285f-2780-4acf-95c8-eb87770ee844"
+                  },
+                  "type": "If"
+                }
+              }
+            },
+            "Case:_Confirm": {
+              "case": "Confirm",
+              "actions": {
+                "Can_Confirm": {
+                  "actions": {
+                    "Process_Import": {
+                      "actions": {
+                        "Set_Importing": {
+                          "metadata": {
+                            "operationMetadataId": "853a5d89-333e-4e80-82c4-3916fdf60cf1"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "entityName": "ydm_importbatchs",
+                              "recordId": "@triggerBody()?['ydm_importbatchid']",
+                              "item/ydm_importedrecords": 0,
+                              "item/ydm_processingstatus": "Importing",
+                              "item/ydm_request": "None"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                              "operationId": "UpdateOnlyRecord",
+                              "connectionName": "shared_commondataserviceforapps"
+                            }
+                          }
+                        },
+                        "Prepare_Lookups": {
+                          "runAfter": {
+                            "Set_Importing": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND": "/YDM-ETL-Processor.xlsx",
+                            "tableId": null,
+                            "operationMetadataId": "d37a1f6a-2635-4e04-b5a3-01975c2fa99e"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "source": "me",
+                              "drive": "b!yK0R82ORYkaHo5XP5YxevIqkcHd0SARMjgCaUIqgezDVmZwbxA74TLAg3qN0muRf",
+                              "file": "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND",
+                              "scriptId": "ms-officescript%3A%2F%2Fonedrive_business_itemlink%2F01OKVTDDGHR2IAAX6XYBGJJUXJTKSAEDV4",
+                              "ScriptParameters/mode": "prepare",
+                              "ScriptParameters/previewJson": "@body('Get_Import_Batch')?['ydm_validationresult']",
+                              "ScriptParameters/agencyId": "@body('Get_Import_Batch')?['_ydm_agency_value']",
+                              "ScriptParameters/configurationJson": "@string(outputs('Import_Configuration'))",
+                              "ScriptParameters/lookupResultsJson": "[]",
+                              "ScriptParameters/guidPoolJson": "[]",
+                              "ScriptParameters/planJson": "{}",
+                              "ScriptParameters/writeResultsJson": "[]"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness",
+                              "operationId": "RunScriptProd",
+                              "connectionName": "shared_excelonlinebusiness"
+                            }
+                          }
+                        },
+                        "For_Each_Lookup_Request": {
+                          "foreach": "@json(body('Prepare_Lookups')?['result'])?['requests']",
+                          "actions": {
+                            "Query_Dataverse": {
+                              "metadata": {
+                                "operationMetadataId": "7d1d0357-a0db-4fd4-a0ef-e1c3baa04d61"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "parameters": {
+                                  "entityName": "@items('For_Each_Lookup_Request')?['table']",
+                                  "fetchXml": "@items('For_Each_Lookup_Request')?['fetchXml']"
+                                },
+                                "host": {
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                  "operationId": "ListRecords",
+                                  "connectionName": "shared_commondataserviceforapps"
+                                }
+                              }
+                            },
+                            "Collect_Lookup_Result": {
+                              "runAfter": {
+                                "Query_Dataverse": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "metadata": {
+                                "operationMetadataId": "0de427c6-a88a-412c-806f-880089ef8afc"
+                              },
+                              "type": "AppendToArrayVariable",
+                              "inputs": {
+                                "name": "LookupResults",
+                                "value": "@setProperty(\n  setProperty(\n    setProperty(\n      setProperty(\n        json('{}'),\n        'id',\n        items('For_Each_Lookup_Request')?['id']\n      ),\n      'status',\n      'Succeeded'\n    ),\n    'complete',\n    and(\n      lessOrEquals(length(body('Query_Dataverse')?['value']),100),\n      empty(body('Query_Dataverse')?['@odata.nextLink']),\n      empty(body('Query_Dataverse')?['@Microsoft.Dynamics.CRM.fetchxmlpagingcookie']),\n      not(equals(body('Query_Dataverse')?['@Microsoft.Dynamics.CRM.morerecords'],true))\n    )\n  ),\n  'records',\n  body('Query_Dataverse')?['value']\n)"
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Prepare_Lookups": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "780bf152-5335-48e7-a23e-b13101172020"
+                          },
+                          "type": "Foreach"
+                        },
+                        "Allocate_Record_IDs": {
+                          "runAfter": {
+                            "For_Each_Lookup_Request": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "98ced7c6-6d0f-4e86-a312-377750ea2419"
+                          },
+                          "type": "Select",
+                          "inputs": {
+                            "from": "@range(0,mul(int(body('Get_Import_Batch')?['ydm_validrecords']),3))",
+                            "select": "@guid()"
+                          }
+                        },
+                        "Generate_Load_Plan": {
+                          "runAfter": {
+                            "Allocate_Record_IDs": [
+                              "Succeeded"
+                            ]
+                          },
+                          "metadata": {
+                            "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND": "/YDM-ETL-Processor.xlsx",
+                            "tableId": null,
+                            "operationMetadataId": "b8be1744-cf65-4726-94e7-184d2f039983"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "source": "me",
+                              "drive": "b!yK0R82ORYkaHo5XP5YxevIqkcHd0SARMjgCaUIqgezDVmZwbxA74TLAg3qN0muRf",
+                              "file": "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND",
+                              "scriptId": "ms-officescript%3A%2F%2Fonedrive_business_itemlink%2F01OKVTDDGHR2IAAX6XYBGJJUXJTKSAEDV4",
+                              "ScriptParameters/mode": "plan",
+                              "ScriptParameters/previewJson": "@body('Get_Import_Batch')?['ydm_validationresult']",
+                              "ScriptParameters/agencyId": "@body('Get_Import_Batch')?['_ydm_agency_value']",
+                              "ScriptParameters/configurationJson": "@string(outputs('Import_Configuration'))",
+                              "ScriptParameters/lookupResultsJson": "@string(variables('LookupResults'))",
+                              "ScriptParameters/guidPoolJson": "@string(body('Allocate_Record_IDs'))",
+                              "ScriptParameters/planJson": "{}",
+                              "ScriptParameters/writeResultsJson": "[]"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness",
+                              "operationId": "RunScriptProd",
+                              "connectionName": "shared_excelonlinebusiness"
+                            }
+                          }
+                        },
+                        "Execute_Approved_Plan": {
+                          "actions": {
+                            "Persist_Load_Manifest": {
+                              "metadata": {
+                                "operationMetadataId": "cfc51ae8-abc7-4f05-8a7c-f018c409108b"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "parameters": {
+                                  "entityName": "ydm_importbatchs",
+                                  "recordId": "@triggerBody()?['ydm_importbatchid']",
+                                  "item/ydm_importresult": "string(\n  setProperty(\n    json(body('Generate_Load_Plan')?['result'])?['manifest'],\n    'writeResults',\n    variables('WriteResults')\n  )\n)"
+                                },
+                                "host": {
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                  "operationId": "UpdateOnlyRecord",
+                                  "connectionName": "shared_commondataserviceforapps"
+                                }
+                              }
+                            },
+                            "For_Each_Load_Operation": {
+                              "foreach": "@json(body('Generate_Load_Plan')?['result'])?['operations']",
+                              "actions": {
+                                "Can_Execute_Operation": {
+                                  "actions": {
+                                    "Create_Import_Record": {
+                                      "metadata": {
+                                        "operationMetadataId": "cc4e3095-4731-4592-8447-5f3dcb4090e4"
+                                      },
+                                      "type": "OpenApiConnection",
+                                      "inputs": {
+                                        "parameters": {
+                                          "entityName": "@items('For_Each_Load_Operation')?['table']",
+                                          "item": "@items('For_Each_Load_Operation')?['payload']"
+                                        },
+                                        "host": {
+                                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                          "operationId": "CreateRecord",
+                                          "connectionName": "shared_commondataserviceforapps"
+                                        },
+                                        "retryPolicy": {
+                                          "type": "none"
+                                        }
+                                      }
+                                    },
+                                    "Compose_Write_Outcome": {
+                                      "runAfter": {
+                                        "Create_Import_Record": [
+                                          "Succeeded",
+                                          "Failed",
+                                          "TimedOut"
+                                        ]
+                                      },
+                                      "metadata": {
+                                        "operationMetadataId": "29f0486e-f193-4c57-9314-6171a3b283b1"
+                                      },
+                                      "type": "Compose",
+                                      "inputs": "@setProperty(\n  setProperty(\n    setProperty(\n      json('{}'),\n      'id',\n      items('For_Each_Load_Operation')?['id']\n    ),\n    'status',\n    if(\n      and(\n        equals(actions('Create_Import_Record')?['status'],'Succeeded'),\n        equals(\n          toLower(string(coalesce(actions('Create_Import_Record')?['outputs']?['body']?[items('For_Each_Load_Operation')?['primaryKey']],''))),\n          items('For_Each_Load_Operation')?['id']\n        )\n      ),\n      'succeeded',\n      'unknown'\n    )\n  ),\n  'recordId',\n  toLower(string(coalesce(actions('Create_Import_Record')?['outputs']?['body']?[items('For_Each_Load_Operation')?['primaryKey']],'')))\n)"
+                                    },
+                                    "Persist_Write_Outcome": {
+                                      "runAfter": {
+                                        "Compose_Write_Outcome": [
+                                          "Succeeded"
+                                        ]
+                                      },
+                                      "metadata": {
+                                        "operationMetadataId": "931de8ac-2946-4842-80e8-e95eef3c3d49"
+                                      },
+                                      "type": "OpenApiConnection",
+                                      "inputs": {
+                                        "parameters": {
+                                          "entityName": "ydm_importbatchs",
+                                          "recordId": "@triggerBody()?['ydm_importbatchid']",
+                                          "item/ydm_importresult": "@string(\n  setProperty(\n    json(body('Generate_Load_Plan')?['result'])?['manifest'],\n    'writeResults',\n    union(\n      variables('WriteResults'),\n      createArray(outputs('Compose_Write_Outcome'))\n    )\n  )\n)"
+                                        },
+                                        "host": {
+                                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                          "operationId": "UpdateOnlyRecord",
+                                          "connectionName": "shared_commondataserviceforapps"
+                                        }
+                                      }
+                                    },
+                                    "Collect_Write_Result": {
+                                      "runAfter": {
+                                        "Persist_Write_Outcome": [
+                                          "Succeeded"
+                                        ]
+                                      },
+                                      "metadata": {
+                                        "operationMetadataId": "f425eeac-c253-403d-b10f-847664006985"
+                                      },
+                                      "type": "AppendToArrayVariable",
+                                      "inputs": {
+                                        "name": "WriteResults",
+                                        "value": "@outputs('Compose_Write_Outcome')"
+                                      }
+                                    }
+                                  },
+                                  "else": {
+                                    "actions": {
+                                      "Collect_Blocked_Result": {
+                                        "metadata": {
+                                          "operationMetadataId": "70f51cd1-a5fb-4bed-89bd-7f0229410908"
+                                        },
+                                        "type": "AppendToArrayVariable",
+                                        "inputs": {
+                                          "name": "WriteResults",
+                                          "value": "@setProperty(\n  setProperty(\n    setProperty(\n      json('{}'),\n      'id',\n      items('For_Each_Load_Operation')?['id']\n    ),\n    'status',\n    'blocked'\n  ),\n  'recordId',\n  ''\n)"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "expression": {
+                                    "and": [
+                                      {
+                                        "equals": [
+                                          "@and(\n  equals(last(variables('WriteResults'))?['status'],'succeeded'),\n  equals(\n    length(variables('WriteResults')),\n    items('For_Each_Load_Operation')?['sequence']\n  )\n)",
+                                          "@true"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "metadata": {
+                                    "operationMetadataId": "590cb6ad-beb0-4f96-9716-55751591224e"
+                                  },
+                                  "type": "If"
+                                }
+                              },
+                              "runAfter": {
+                                "Persist_Load_Manifest": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "metadata": {
+                                "operationMetadataId": "445a51ed-0fd0-481d-86e2-9db8eaf67709"
+                              },
+                              "type": "Foreach"
+                            },
+                            "Summarise_Import": {
+                              "runAfter": {
+                                "For_Each_Load_Operation": [
+                                  "Succeeded",
+                                  "Failed",
+                                  "TimedOut"
+                                ]
+                              },
+                              "metadata": {
+                                "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND": "/YDM-ETL-Processor.xlsx",
+                                "tableId": null,
+                                "operationMetadataId": "ac284318-7467-43b6-a54c-5bf7dd5d4e87"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "parameters": {
+                                  "source": "me",
+                                  "drive": "b!yK0R82ORYkaHo5XP5YxevIqkcHd0SARMjgCaUIqgezDVmZwbxA74TLAg3qN0muRf",
+                                  "file": "01OKVTDDGAOBMRQQ2VUJAKEK3MG37KTPND",
+                                  "scriptId": "ms-officescript%3A%2F%2Fonedrive_business_itemlink%2F01OKVTDDGHR2IAAX6XYBGJJUXJTKSAEDV4",
+                                  "ScriptParameters/mode": "summarise",
+                                  "ScriptParameters/previewJson": "{}",
+                                  "ScriptParameters/agencyId": "@body('Get_Import_Batch')?['_ydm_agency_value']",
+                                  "ScriptParameters/configurationJson": "@string(outputs('Import_Configuration'))",
+                                  "ScriptParameters/lookupResultsJson": "[]",
+                                  "ScriptParameters/guidPoolJson": "[]",
+                                  "ScriptParameters/planJson": "@body('Generate_Load_Plan')?['result']",
+                                  "ScriptParameters/writeResultsJson": "@string(variables('WriteResults'))"
+                                },
+                                "host": {
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness",
+                                  "operationId": "RunScriptProd",
+                                  "connectionName": "shared_excelonlinebusiness"
+                                }
+                              }
+                            },
+                            "Save_Import_Results": {
+                              "runAfter": {
+                                "Summarise_Import": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "metadata": {
+                                "operationMetadataId": "30f6bc85-1325-4cae-ac64-c6784f03f1b2"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "parameters": {
+                                  "entityName": "ydm_importbatchs",
+                                  "recordId": "@triggerBody()?['ydm_importbatchid']",
+                                  "item/ydm_completedat": "@utcNow()",
+                                  "item/ydm_importresult": "@string(\n  setProperty(\n    json(body('Summarise_Import')?['result']),\n    'manifest',\n    json(body('Generate_Load_Plan')?['result'])?['manifest']\n  )\n)",
+                                  "item/ydm_importedrecords": "@json(body('Summarise_Import')?['result'])?['imported']",
+                                  "item/ydm_processingstatus": "@json(body('Summarise_Import')?['result'])?['status']",
+                                  "item/ydm_request": "None"
+                                },
+                                "host": {
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                  "operationId": "UpdateOnlyRecord",
+                                  "connectionName": "shared_commondataserviceforapps"
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Generate_Load_Plan": [
+                              "Succeeded"
+                            ]
+                          },
+                          "else": {
+                            "actions": {
+                              "Save_Dry_Run": {
+                                "metadata": {
+                                  "operationMetadataId": "d4568ca0-a794-4d41-8eaf-1fd078390354"
+                                },
+                                "type": "OpenApiConnection",
+                                "inputs": {
+                                  "parameters": {
+                                    "entityName": "ydm_importbatchs",
+                                    "recordId": "@triggerBody()?['ydm_importbatchid']",
+                                    "item/ydm_importresult": "@string(\n  setProperty(\n    json(body('Generate_Load_Plan')?['result'])?['manifest'],\n    'dryRun',\n    true\n  )\n)",
+                                    "item/ydm_importedrecords": 0,
+                                    "item/ydm_processingstatus": "Awaiting confirmation",
+                                    "item/ydm_request": "None"
+                                  },
+                                  "host": {
+                                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                    "operationId": "UpdateOnlyRecord",
+                                    "connectionName": "shared_commondataserviceforapps"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "expression": {
+                            "and": [
+                              {
+                                "equals": [
+                                  "@and(\n  equals(outputs('Import_Configuration')?['executeWrites'],true),\n  equals(json(body('Generate_Load_Plan')?['result'])?['executable'],true)\n)",
+                                  "@true"
+                                ]
+                              }
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "d55c5bfa-6c7f-476e-949b-a7272e729ca6"
+                          },
+                          "type": "If"
+                        }
+                      },
+                      "metadata": {
+                        "operationMetadataId": "97d4d314-4d76-47ce-b57b-d70266603fd1"
+                      },
+                      "type": "Scope"
+                    },
+                    "Handle_Import_Failure": {
+                      "actions": {
+                        "Get_Failed_Batch": {
+                          "metadata": {
+                            "operationMetadataId": "f2c321ad-3c30-4b99-ac47-bcb9a8ad4fe3"
+                          },
+                          "type": "OpenApiConnection",
+                          "inputs": {
+                            "parameters": {
+                              "entityName": "ydm_importbatchs",
+                              "recordId": "@triggerBody()?['ydm_importbatchid']"
+                            },
+                            "host": {
+                              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                              "operationId": "GetItem",
+                              "connectionName": "shared_commondataserviceforapps"
+                            }
+                          }
+                        },
+                        "Batch_Still_Importing": {
+                          "actions": {
+                            "Mark_Import_Needs_Review": {
+                              "metadata": {
+                                "operationMetadataId": "d2bf57e2-ef75-4670-b4d1-23df7e4671c4"
+                              },
+                              "type": "OpenApiConnection",
+                              "inputs": {
+                                "parameters": {
+                                  "entityName": "ydm_importbatchs",
+                                  "recordId": "@triggerBody()?['ydm_importbatchid']",
+                                  "item/ydm_completedat": "@utcNow()",
+                                  "item/ydm_processingstatus": "Needs review",
+                                  "item/ydm_request": "None"
+                                },
+                                "host": {
+                                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                                  "operationId": "UpdateOnlyRecord",
+                                  "connectionName": "shared_commondataserviceforapps"
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Get_Failed_Batch": [
+                              "Succeeded"
+                            ]
+                          },
+                          "else": {
+                            "actions": {}
+                          },
+                          "expression": {
+                            "and": [
+                              {
+                                "equals": [
+                                  "@equals(body('Get_Failed_Batch')?['ydm_processingstatus'],'Importing')",
+                                  "@true"
+                                ]
+                              }
+                            ]
+                          },
+                          "metadata": {
+                            "operationMetadataId": "1a3091df-a907-4236-a8f9-d25a534eb762"
+                          },
+                          "type": "If"
+                        }
+                      },
+                      "runAfter": {
+                        "Process_Import": [
+                          "Failed",
+                          "TimedOut"
+                        ]
+                      },
+                      "metadata": {
+                        "operationMetadataId": "798abdfa-d3b8-450e-bc0a-21e477311836"
+                      },
+                      "type": "Scope"
+                    }
+                  },
+                  "else": {
+                    "actions": {}
+                  },
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@and(\n  equals(body('Get_Import_Batch')?['ydm_request'],'Confirm'),\n  equals(body('Get_Import_Batch')?['ydm_processingstatus'],'Awaiting confirmation'),\n  not(empty(outputs('Import_Configuration')?['approvedAgencyId'])),\n  not(empty(outputs('Import_Configuration')?['ownerTeamId'])),\n  greater(coalesce(body('Get_Import_Batch')?['ydm_validrecords'],0),0),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['version'],2),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['batchId'],triggerBody()?['ydm_importbatchid']),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['agencyId'],body('Get_Import_Batch')?['_ydm_agency_value']),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['fileName'],body('Get_Import_Batch')?['ydm_file_name']),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['recordType'],body('Get_Import_Batch')?['ydm_recordtype']),\n  or(\n    equals(body('Get_Import_Batch')?['ydm_recordtype'],'People'),\n    equals(body('Get_Import_Batch')?['ydm_recordtype'],'Incidents')\n  ),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['accepted'],body('Get_Import_Batch')?['ydm_validrecords']),\n  equals(json(if(empty(body('Get_Import_Batch')?['ydm_validationresult']),'{}',body('Get_Import_Batch')?['ydm_validationresult']))?['total'],body('Get_Import_Batch')?['ydm_totalrecords'])\n)",
+                          "@true"
+                        ]
+                      }
+                    ]
+                  },
+                  "metadata": {
+                    "operationMetadataId": "4d80f97c-63da-4329-af8f-9513c177d114"
+                  },
+                  "type": "If"
+                }
+              }
+            },
+            "Case:_Cancel": {
+              "case": "Cancel",
+              "actions": {
+                "Can_Cancel": {
+                  "actions": {
+                    "Set_Cancelled": {
+                      "metadata": {
+                        "operationMetadataId": "e9dcc44d-3527-4063-8572-614cb83e7bfb"
+                      },
+                      "type": "OpenApiConnection",
+                      "inputs": {
+                        "parameters": {
+                          "entityName": "ydm_importbatchs",
+                          "recordId": "@triggerBody()?['ydm_importbatchid']",
+                          "item/ydm_completedat": "@utcNow()",
+                          "item/ydm_processingstatus": "Cancelled",
+                          "item/ydm_request": "None"
+                        },
+                        "host": {
+                          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                          "operationId": "UpdateOnlyRecord",
+                          "connectionName": "shared_commondataserviceforapps"
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "actions": {}
+                  },
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@and(\n  equals(\n    body('Get_Import_Batch')?['ydm_request'],\n    'Cancel'\n  ),\n  equals(\n    body('Get_Import_Batch')?['_ydm_agency_value'],\n    outputs('Import_Configuration')?['approvedAgencyId']\n  ),\n  or(\n    equals(\n      body('Get_Import_Batch')?['ydm_processingstatus'],\n      'Draft'\n    ),\n    equals(\n      body('Get_Import_Batch')?['ydm_processingstatus'],\n      'Awaiting confirmation'\n    )\n  )\n)",
+                          "@true"
+                        ]
+                      }
+                    ]
+                  },
+                  "metadata": {
+                    "operationMetadataId": "7be64ec7-a7da-4807-9b96-ed8a7228d53d"
+                  },
+                  "type": "If"
+                }
+              }
+            }
+          },
+          "default": {
+            "actions": {}
+          },
+          "expression": "@if(\n    equals(\n        triggerBody()?['ydm_request'],\n        body('Get_Import_Batch')?['ydm_request']\n    ),\n    body('Get_Import_Batch')?['ydm_request'],\n    'None'\n)",
+          "metadata": {
+            "operationMetadataId": "881ce1bf-4497-4dfe-ab03-b0f5712ca54d"
+          },
+          "type": "Switch"
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}
