@@ -53,13 +53,13 @@ Developers can run **YDM - Test File Upload** in Power Automate to test the pipe
 
 ## Repository
 
-| Component | Type | Source / location |
-|---|---|---|
-| YDM - Import Data | Automated cloud flow | [import-data.json](power-automate/import-data.json) |
-| YDM - Cleanup Staging | Scheduled cloud flow | [cleanup-staging.json](power-automate/cleanup-staging.json) |
-| YDM - Test File Upload | Instant cloud flow (manual test) | Not exported here |
-| Data normalisation and validation | Office Script (TypeScript) | [normalize-import.ts](office-scripts/normalize-import.ts) |
-| Matching, load planning and reporting | Office Script (TypeScript) | [plan-import.ts](office-scripts/plan-import.ts) |
-| Proposed Power Apps integration | Developer documentation | [Frontend integration guide](FRONTEND_INTEGRATION.md) |
+| Component | Type | Purpose | Source / Location |
+|---|---|---|---|
+| YDM - Import Data | Automated cloud flow | Orchestrates validation, confirmation, cancellation and data loading | [import-data.json](power-automate/import-data.json) |
+| YDM - Cleanup Staging | Scheduled cloud flow | Removes expired temporary Excel workbooks | [cleanup-staging.json](power-automate/cleanup-staging.json) |
+| YDM - Test File Upload | Instant cloud flow | Tests the ETL pipeline independently of the frontend | Power Automate (not exported) |
+| Normalize Import | Office Script (TypeScript) | Standardises and validates CSV, JSON and Excel data | [normalize-import.ts](office-scripts/normalize-import.ts) |
+| Plan Import | Office Script (TypeScript) | Resolves existing records, prevents duplicates and generates load plans and results | [plan-import.ts](office-scripts/plan-import.ts) |
+| Frontend Integration | Developer documentation | Defines UI requirements, Dataverse mappings and integration testing | [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) |
 
-The source files preserve the workflow definitions and processing logic. The backend is configured in the **Youth Disorder Mapping** Power Platform solution. Deployment to another environment requires valid connections and a blank processor workbook. Temporary storage currently uses university OneDrive for Business; operational deployment requires approved shared storage, access-control and capacity testing.
+The backend is configured in the **Youth Disorder Mapping** Power Platform solution. Deployment to another environment requires valid connections and a blank processor workbook. Temporary storage currently uses university OneDrive for Business; operational deployment requires approved shared storage, access-control and capacity testing.
