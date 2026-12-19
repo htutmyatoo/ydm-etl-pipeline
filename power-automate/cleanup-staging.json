@@ -1,0 +1,102 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_onedriveforbusiness": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ydm_sharedonedriveforbusiness_42ed3"
+        },
+        "api": {
+          "name": "shared_onedriveforbusiness"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "recurrence": {
+            "frequency": "Minute",
+            "interval": 30,
+            "timeZone": "GMT Standard Time",
+            "startTime": "2026-12-18T12:00:00Z"
+          },
+          "metadata": {
+            "operationMetadataId": "05961036-e278-4492-80e8-c6a66af38e34"
+          },
+          "type": "Recurrence"
+        }
+      },
+      "actions": {
+        "List_Staged_Workbooks": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "1a562532-2875-41b8-897e-6016894583c4",
+            "6e202211-2856-4d17-9ded-5beb8b8626b0": "/",
+            "b!yK0R82ORYkaHo5XP5YxevIqkcHd0SARMjgCaUIqgezDVmZwbxA74TLAg3qN0muRf.01OKVTDDBN4GBLIINBH5GZZQQV2RFA7C7Z": "/YDM-ETL-Staging"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "id": "b!yK0R82ORYkaHo5XP5YxevIqkcHd0SARMjgCaUIqgezDVmZwbxA74TLAg3qN0muRf.01OKVTDDBN4GBLIINBH5GZZQQV2RFA7C7Z"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+              "operationId": "ListFolderV2",
+              "connectionName": "shared_onedriveforbusiness"
+            }
+          }
+        },
+        "Filter_Expired_Workbooks": {
+          "runAfter": {
+            "List_Staged_Workbooks": [
+              "Succeeded"
+            ]
+          },
+          "type": "Query",
+          "inputs": {
+            "from": "@body('List_Staged_Workbooks')?['value']",
+            "where": "@and(\n  equals(item()?['IsFolder'], false),\n  startsWith(toLower(item()?['Name']), 'ydm-import-'),\n  endsWith(toLower(item()?['Name']), '.xlsx'),\n  lessOrEquals(\n    ticks(item()?['LastModified']),\n    ticks(addMinutes(utcNow(), -60))\n  )\n)"
+          }
+        },
+        "For_Each_Expired_Workbook": {
+          "foreach": "@body('Filter_Expired_Workbooks')",
+          "actions": {
+            "Delete_Staged_Workbook": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "id": "@items('For_Each_Expired_Workbook')?['Id']"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+                  "operationId": "DeleteFile",
+                  "connectionName": "shared_onedriveforbusiness"
+                }
+              }
+            }
+          },
+          "runAfter": {
+            "Filter_Expired_Workbooks": [
+              "Succeeded"
+            ]
+          },
+          "type": "Foreach"
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}
