@@ -2,40 +2,44 @@
 
 **Northumbria Police Business Challenge · University of Sunderland**
 
-A data integration backend that enables partner agencies to import people and incident data into the existing Youth Disorder Mapping system. It standardises incoming files, identifies invalid records, avoids duplicates and links related information. Developed as an academic project and tested with synthetic data.
+A data integration backend that enables authorised partner-agency staff to import people and incident data into the existing Youth Disorder Mapping system. It standardises incoming files, identifies invalid records, avoids duplicates and links related information. Developed as an academic project and tested with synthetic data.
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    A["CSV · JSON · Excel"] --> B["Extract, standardise and validate"]
+    A["CSV · JSON · Excel"] --> I{"Import access authorised?"}
+    I -->|"Yes"| B["Extract, standardise and validate"]
+    I -->|"No"| J["Request denied"]
     B -->|"Valid rows available"| C{"Review and confirm"}
     B -->|"Validation fails"| D["Report errors"]
-    C -->|"Confirm"| E["Match and load records"]
-    C -->|"Cancel"| F["Cancelled"]
+    C -->|"Confirm or Cancel"| K{"Access rechecked"}
+    K -->|"Authorised · Confirm"| E["Match and load records"]
+    K -->|"Authorised · Cancel"| F["Cancelled"]
+    K -->|"Denied"| J
     E --> G["Dataverse"]
     G --> H["Power Apps"]
 ```
 
-The pipeline separates validation from loading, allowing users to review data quality before committing records. Existing people, addresses and incidents are reused where matching rules permit.
+The pipeline separates validation from loading, allowing users to review data quality before committing records. Existing people, addresses and incidents are reused where matching rules permit. The backend checks agency access before Submit, Confirm and Cancel.
 
 ## Technology & contribution
 
 | Technology | Role |
 |---|---|
-| Power Automate | Import orchestration and scheduled cleanup |
+| Power Automate | Import orchestration, request authorisation and scheduled cleanup |
 | Office Scripts (TypeScript) | Data normalisation, matching and load planning |
-| Microsoft Dataverse | Relational data storage and import tracking |
+| Microsoft Dataverse | Relational data storage, import tracking and agency-level permissions |
 | Excel Online / OneDrive for Business | File processing and temporary staging |
 | Power Apps | Existing application |
 
-**My contribution:** Designed, implemented and tested the ETL backend, including data validation, duplicate prevention, relational loading, import control and temporary file management.
+**My contribution:** Designed, implemented and tested the ETL backend, including data validation, duplicate prevention, relational loading, import control and temporary file management. Solution **1.0.0.8** adds agency-based request authorisation and increases both result columns from 2,000 to 100,000 characters.
 
 **Related contribution:** [Community Safety Analytics Dashboard](https://github.com/htutmyatoo/community-safety-dashboard) — proposed analytics and dashboard improvements for the same Power Apps system.
 
 ## System testing
 
-Functional testing in the university environment covered the following core scenarios using synthetic data.
+Functional testing before the security update covered the following core scenarios using synthetic data in the university environment.
 
 | Test case | Description | Expected output | Actual output | Result |
 |---|---|---|---|---|
@@ -47,19 +51,20 @@ Functional testing in the university environment covered the following core scen
 | Cancellation | Cancel a pending import after validation | Cancelled; no target records written | Cancelled; 0 imported; validation preview retained | Passed |
 | Staging lifecycle | Run scheduled cleanup for expired Excel workbooks | Remove expired temporary files | Staging folder cleared after scheduled cleanup | Passed |
 
-The test results summarise development-stage checks using synthetic data; they do not establish production readiness.
+These results summarise earlier development-stage checks. Access-control configuration and security acceptance testing remain outstanding; see the [developer handover](DEVELOPER_HANDOVER.md).
 
-Developers can run **YDM - Test File Upload** in Power Automate to test the pipeline before building the frontend. See the [quick integration test](FRONTEND_INTEGRATION.md#quick-integration-test).
+The manual **YDM - Test File Upload** flow is disabled for handover. Developers can temporarily enable it in the configured development environment, with team agreement, to test the pipeline independently of the frontend. See the [quick integration test](FRONTEND_INTEGRATION.md#quick-integration-test).
 
 ## Repository
 
 | Component | Type | Purpose | Source / Location |
 |---|---|---|---|
-| YDM - Import Data | Automated cloud flow | Orchestrates validation, confirmation, cancellation and data loading | [import-data.json](power-automate/import-data.json) |
+| YDM - Import Data | Automated cloud flow | Orchestrates agency access checks, validation, confirmation, cancellation and data loading | [import-data.json](power-automate/import-data.json) |
 | YDM - Cleanup Staging | Scheduled cloud flow | Removes expired temporary Excel workbooks | [cleanup-staging.json](power-automate/cleanup-staging.json) |
-| YDM - Test File Upload | Instant cloud flow | Tests the ETL pipeline independently of the frontend | Power Automate (not exported) |
+| YDM - Test File Upload | Instant cloud flow | Tests the ETL pipeline independently of the frontend (disabled) | [test-upload.json](power-automate/test-upload.json)|
 | Normalize Import | Office Script (TypeScript) | Standardises and validates CSV, JSON and Excel data | [normalize-import.ts](office-scripts/normalize-import.ts) |
 | Plan Import | Office Script (TypeScript) | Resolves existing records, prevents duplicates and generates load plans and results | [plan-import.ts](office-scripts/plan-import.ts) |
 | Frontend Integration | Developer documentation | Defines UI requirements, Dataverse mappings and integration testing | [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) |
+| Developer Handover | Developer documentation | Summarises completed updates and outstanding system configuration | [DEVELOPER_HANDOVER.md](DEVELOPER_HANDOVER.md) |
 
-The backend is configured in the **Youth Disorder Mapping** Power Platform solution. Deployment to another environment requires valid connections and a blank processor workbook. Temporary storage currently uses university OneDrive for Business; operational deployment requires approved shared storage, access-control and capacity testing.
+The backend is configured in the **Youth Disorder Mapping** Power Platform solution. The development environment uses university OneDrive for Business. See the [developer handover](DEVELOPER_HANDOVER.md) for operational deployment and remaining configuration.
