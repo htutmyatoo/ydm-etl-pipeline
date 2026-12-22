@@ -102,7 +102,7 @@
         },
         "Resolve_Import_Owner_Team": {
           "runAfter": {
-            "Get_Import_Batch": [
+            "Validate_Import_Access": [
               "Succeeded"
             ]
           },
@@ -954,6 +954,144 @@
             "operationMetadataId": "881ce1bf-4497-4dfe-ab03-b0f5712ca54d"
           },
           "type": "Switch"
+        },
+        "Validate_Import_Access": {
+          "actions": {
+            "Get_Batch_Agency": {
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "entityName": "ydm_agencies",
+                  "recordId": "@body('Get_Import_Batch')?['_ydm_agency_value']",
+                  "$select": "ydm_agencyid,_ydm_businessunitid_value,ydm_isactive"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "connectionName": "shared_commondataserviceforapps"
+                }
+              }
+            },
+            "Check_Current_Request": {
+              "actions": {},
+              "runAfter": {
+                "Get_Batch_Agency": [
+                  "Succeeded"
+                ]
+              },
+              "else": {
+                "actions": {
+                  "Reject_Invalid_Request": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "INVALID_IMPORT_REQUEST",
+                        "message": "Import request could not be authorised or is no longer current."
+                      }
+                    }
+                  }
+                }
+              },
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@and(\n  equals(triggerBody()?['SdkMessage'], 'Update'),\n\n  not(empty(triggerBody()?['_modifiedby_value'])),\n\n  not(empty(body('Get_Import_Batch')?['_createdby_value'])),\n\n  equals(\n    triggerBody()?['ydm_request'],\n    body('Get_Import_Batch')?['ydm_request']\n  ),\n\n  contains(\n    createArray('Submit', 'Confirm', 'Cancel'),\n    triggerBody()?['ydm_request']\n  ),\n\n  equals(\n    toLower(coalesce(triggerBody()?['_modifiedby_value'], '')),\n    toLower(coalesce(body('Get_Import_Batch')?['_modifiedby_value'], ''))\n  ),\n\n  not(empty(string(triggerBody()?['RowVersion']))),\n\n  equals(\n    string(triggerBody()?['RowVersion']),\n    string(body('Get_Import_Batch')?['versionnumber'])\n  ),\n\n  equals(body('Get_Import_Batch')?['statecode'], 0),\n\n  equals(body('Get_Batch_Agency')?['ydm_isactive'], true),\n\n  not(empty(body('Get_Batch_Agency')?['_ydm_businessunitid_value'])),\n\n  equals(\n    toLower(coalesce(body('Get_Batch_Agency')?['_ydm_businessunitid_value'], '')),\n    toLower(coalesce(body('Get_Import_Batch')?['_owningbusinessunit_value'], ''))\n  ),\n\n  or(\n    not(equals(triggerBody()?['ydm_request'], 'Submit')),\n    equals(\n      toLower(coalesce(triggerBody()?['_modifiedby_value'], '')),\n      toLower(coalesce(body('Get_Import_Batch')?['_createdby_value'], ''))\n    )\n  )\n)",
+                      "@true"
+                    ]
+                  }
+                ]
+              },
+              "type": "If"
+            },
+            "Build_Access_Query": {
+              "runAfter": {
+                "Check_Current_Request": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Compose",
+              "inputs": "<fetch top=\"1\">\n  <entity name=\"systemuser\">\n    <attribute name=\"systemuserid\"/>\n\n    <filter type=\"and\">\n      <condition attribute=\"systemuserid\"\n                 operator=\"eq\"\n                 value=\"__USER_ID__\"/>\n\n      <condition attribute=\"isdisabled\"\n                 operator=\"eq\"\n                 value=\"0\"/>\n\n      <filter type=\"or\">\n        <condition attribute=\"businessunitid\"\n                   operator=\"eq\"\n                   value=\"__AGENCY_BU__\"/>\n\n        <condition entityname=\"importrole\"\n                   attribute=\"name\"\n                   operator=\"eq\"\n                   value=\"YDM Central Import Admin\"/>\n      </filter>\n    </filter>\n\n    <link-entity name=\"teammembership\"\n                 from=\"systemuserid\"\n                 to=\"systemuserid\"\n                 intersect=\"true\">\n\n      <link-entity name=\"team\"\n                   from=\"teamid\"\n                   to=\"teamid\">\n\n        <filter type=\"and\">\n          <condition attribute=\"businessunitid\"\n                     operator=\"eq\"\n                     value=\"__AGENCY_BU__\"/>\n\n          <condition attribute=\"teamtype\"\n                     operator=\"eq\"\n                     value=\"0\"/>\n\n          <condition attribute=\"isdefault\"\n                     operator=\"eq\"\n                     value=\"0\"/>\n        </filter>\n\n        <link-entity name=\"teamroles\"\n                     from=\"teamid\"\n                     to=\"teamid\"\n                     intersect=\"true\">\n\n          <link-entity name=\"role\"\n                       from=\"roleid\"\n                       to=\"roleid\"\n                       alias=\"importrole\">\n\n            <filter type=\"and\">\n              <condition attribute=\"name\"\n                         operator=\"in\">\n                __ALLOWED_ROLES__\n              </condition>\n            </filter>\n\n          </link-entity>\n        </link-entity>\n      </link-entity>\n    </link-entity>\n  </entity>\n</fetch>"
+            },
+            "Resolve_Creator_Access": {
+              "runAfter": {
+                "Build_Access_Query": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "entityName": "systemusers",
+                  "fetchXml": "@replace(\n  replace(\n    replace(\n      outputs('Build_Access_Query'),\n      '__USER_ID__',\n      body('Get_Import_Batch')?['_createdby_value']\n    ),\n    '__AGENCY_BU__',\n    body('Get_Batch_Agency')?['_ydm_businessunitid_value']\n  ),\n  '__ALLOWED_ROLES__',\n  '<value>YDM Import Operator</value>\n   <value>YDM Agency Import Admin</value>\n   <value>YDM Central Import Admin</value>'\n)"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "connectionName": "shared_commondataserviceforapps"
+                }
+              }
+            },
+            "Resolve_Requester_Access": {
+              "runAfter": {
+                "Resolve_Creator_Access": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "parameters": {
+                  "entityName": "systemusers",
+                  "fetchXml": "@replace(\n  replace(\n    replace(\n      outputs('Build_Access_Query'),\n      '__USER_ID__',\n      triggerBody()?['_modifiedby_value']\n    ),\n    '__AGENCY_BU__',\n    body('Get_Batch_Agency')?['_ydm_businessunitid_value']\n  ),\n  '__ALLOWED_ROLES__',\n  if(\n    equals(\n      toLower(triggerBody()?['_modifiedby_value']),\n      toLower(body('Get_Import_Batch')?['_createdby_value'])\n    ),\n    '<value>YDM Import Operator</value>\n     <value>YDM Agency Import Admin</value>\n     <value>YDM Central Import Admin</value>',\n    '<value>YDM Agency Import Admin</value>\n     <value>YDM Central Import Admin</value>'\n  )\n)"
+                },
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "connectionName": "shared_commondataserviceforapps"
+                }
+              }
+            },
+            "Is_Import_Authorised": {
+              "actions": {},
+              "runAfter": {
+                "Resolve_Requester_Access": [
+                  "Succeeded"
+                ]
+              },
+              "else": {
+                "actions": {
+                  "Reject_Unauthorised_Import": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "IMPORT_ACCESS_DENIED",
+                        "message": "The user is not authorised to perform this import operation."
+                      }
+                    }
+                  }
+                }
+              },
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@and(\n  greater(\n    length(body('Resolve_Creator_Access')?['value']),\n    0\n  ),\n  greater(\n    length(body('Resolve_Requester_Access')?['value']),\n    0\n  )\n)",
+                      "@true"
+                    ]
+                  }
+                ]
+              },
+              "type": "If"
+            }
+          },
+          "runAfter": {
+            "Get_Import_Batch": [
+              "Succeeded"
+            ]
+          },
+          "type": "Scope"
         }
       }
     },
