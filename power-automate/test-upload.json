@@ -1,0 +1,158 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ydm_sharedcommondataserviceforapps_65d22"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "undefined",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "manual": {
+          "metadata": {
+            "operationMetadataId": "f24f74f2-bb9e-4ac9-bccb-64f9092cb98e"
+          },
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "description": "Enter a name for this import batch",
+                  "title": "Import Name",
+                  "type": "string",
+                  "x-ms-content-hint": "TEXT",
+                  "x-ms-dynamically-added": true
+                },
+                "text_1": {
+                  "description": "People / Incidents",
+                  "title": "Record Type",
+                  "type": "string",
+                  "x-ms-content-hint": "TEXT",
+                  "x-ms-dynamically-added": true,
+                  "enum": [
+                    "People",
+                    "Incidents"
+                  ]
+                },
+                "file": {
+                  "description": "Select a CSV, JSON or XLSX file",
+                  "title": "Import File",
+                  "type": "object",
+                  "properties": {
+                    "contentBytes": {
+                      "type": "string",
+                      "format": "byte"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "x-ms-content-hint": "FILE",
+                  "x-ms-dynamically-added": true
+                }
+              },
+              "required": [
+                "text",
+                "text_1",
+                "file"
+              ]
+            }
+          }
+        }
+      },
+      "actions": {
+        "Upload_Import_File": {
+          "runAfter": {
+            "Create_Import_Batch": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "e13bd892-5980-42c8-914d-bb454051bd83"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "x-ms-file-name": "@triggerBody()?['file']?['name']",
+              "entityName": "ydm_importbatchs",
+              "recordId": "@body('Create_Import_Batch')?['ydm_importbatchid']",
+              "fileImageFieldName": "ydm_file",
+              "item": "@base64ToBinary(triggerBody()['file']['contentBytes'])"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+              "operationId": "UpdateEntityFileImageFieldContent",
+              "connectionName": "shared_commondataserviceforapps"
+            }
+          }
+        },
+        "Submit_Import_Batch": {
+          "runAfter": {
+            "Upload_Import_File": [
+              "Succeeded"
+            ]
+          },
+          "metadata": {
+            "operationMetadataId": "89dfe9df-dafa-4ec7-8f74-80186f09b3af"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "entityName": "ydm_importbatchs",
+              "recordId": "@body('Create_Import_Batch')?['ydm_importbatchid']",
+              "item/ydm_request": "Submit"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+              "operationId": "UpdateOnlyRecord",
+              "connectionName": "shared_commondataserviceforapps"
+            }
+          }
+        },
+        "Create_Import_Batch": {
+          "runAfter": {},
+          "metadata": {
+            "operationMetadataId": "431dd56a-2838-4352-a2b0-fd5d1771b5cb"
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "parameters": {
+              "entityName": "ydm_importbatchs",
+              "item/ydm_importname": "@triggerBody()?['text']",
+              "item/ydm_Agency@odata.bind": "ydm_agencies(e61ac39c-cbd3-f111-a05d-7ced8d3a7cae)",
+              "item/ydm_processingstatus": "Draft",
+              "item/ydm_recordtype": "@triggerBody()?['text_1']",
+              "item/ydm_request": "None"
+            },
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+              "operationId": "CreateRecord",
+              "connectionName": "shared_commondataserviceforapps"
+            }
+          }
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}
