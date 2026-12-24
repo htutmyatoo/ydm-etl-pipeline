@@ -227,27 +227,72 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
       }
       if (linkRequired && preview.recordType === 'People') use(add('ydm_personaddresses', r.source_id + '|' + address, { ydm_name: r.first_name + ' ' + r.last_name + ' - address', ydm_addresstype: r.address_type, ydm_isprimary: primary }, [bind('ydm_personid', 'ydm_persons', mainId), bind('ydm_addressid', 'ydm_addresses', address)], dep(mainId).concat(dep(address))));
       if (linkRequired && preview.recordType === 'Incidents') use(add('ydm_incidentinvolvements', mainId + '|' + involved, { ydm_name: ref + ' - ' + r.first_name + ' ' + r.last_name, ydm_role: r.role, ydm_occurredon: r.occurred_on }, [bind('ydm_incidentid', 'ydm_incidents', mainId), bind('ydm_personid', 'ydm_persons', involved), bind('ydm_sectorid', 'ydm_sectors', sector)], dep(mainId)));
-      decisions.push({ row: r.row, status: used.length ? 'Planned' : 'Unchanged', reason: '', operations: Array.from(new Set(used)) });
+      decisions.push({ row: r.row, status: used.length ? 'Planned' : 'Unchanged', reason: used.length ? 'Planned for import execution.' : 'Matching records already exist. No new records are required.', operations: Array.from(new Set(used)) });
     } catch (e) {
       const reason = (e as Error).message;
       if (!reason.startsWith('REVIEW: ')) throw e;
       operations.splice(start); // No writes have happened; discard only this row's new plan entries.
-      decisions.push({ row: r.row, status: 'Needs review', reason: reason.slice(8), operations: [] });
+      decisions.push({ row: r.row, status: 'Needs review', reason: explainReview(reason.slice(8)), operations: [] });
     }
   }
   const executable = config.executorMode === 'typed' || (config.executorMode === 'generic' && operations.every(o => o.bindings.every(b => Boolean((config.navigation[o.table] || {})[b.column]))));
   const manifest = { version: 2, operations: operations.map(o => ({ id: o.id, table: o.table, dependsOn: o.dependsOn })), decisions };
   return JSON.stringify({ version: 2, executable, operations, decisions, manifest } as Plan);
 }
+function explainReview(reason: string): string {
+  const guidance: { [key: string]: string } = {
+    'Involved person not uniquely resolved': 'Check that the person exists in your agency and that the supplied name and date of birth match.',
+    'Involved Person identity does not match the supplied name and DOB': 'Check the supplied person details against the existing record.',
+    'Multiple person candidates': 'Ask your administrator to resolve the duplicate person records.',
+    'Name matches but DOB differs or is missing': 'Verify the date of birth before importing this person.',
+    'Existing person attributes conflict or are missing': 'Review the existing person details before importing.',
+    'Sector not uniquely resolved': 'Check the sector against the approved sector list.',
+    'Active Workstream not uniquely resolved': 'Check that the selected workstream is active and valid.',
+    'Ambiguous or differently specified address': 'Check the structured address against existing records.',
+    'Existing incident conflicts with supplied facts': 'Review the existing incident and the information in your file.',
+    'Agency mismatch or inaccessible lookup': 'Contact your administrator to review the agency or access permissions.',
+    'Inactive record requires review': 'Contact your administrator to review the inactive record.',
+    'Conflicting rows with the same source ID': 'Check for conflicting entries in your file.'
+  };
+  return reason + '. ' + (guidance[reason] || 'Review this record with your administrator.');
+}
 function summarise(plan: Plan, writes: WriteResult[]): { version: number; total: number; imported: number; unchanged: number; rejected: number; review: number; failed: number; partial: number; status: string; rows: Decision[]; writes: WriteResult[] } {
   if (plan.version !== 2 || !Array.isArray(plan.operations) || !Array.isArray(plan.decisions) || !Array.isArray(writes)) throw new Error('Invalid summarisation input');
   const actual = new Map<string, string>();
   for (const w of writes) { if (w.id === 'start') continue; if (!plan.operations.some(o => o.id === w.id) || actual.has(w.id)) throw new Error('Unexpected write outcome'); actual.set(w.id, w.status === 'succeeded' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(w.recordId) ? 'succeeded' : w.status === 'blocked' ? 'blocked' : w.status === 'failed' ? 'failed' : 'unknown'); }
+  const labels: { [table: string]: string } = {
+    ydm_persons: 'Person',
+    ydm_addresses: 'Address',
+    ydm_personaddresses: 'Person-address relationship',
+    ydm_incidents: 'Incident',
+    ydm_incidentinvolvements: 'Incident involvement'
+  };
   const rows = plan.decisions.map(r => {
     if (r.status !== 'Planned') return r;
     const states = r.operations.map(id => actual.get(id) || 'unknown');
-    const status = states.every(s => s === 'succeeded') ? 'Imported' : states.some(s => s === 'succeeded' || s === 'unknown') ? 'Partial / uncertain' : 'Failed';
-    return { row: r.row, status, reason: status === 'Imported' ? '' : 'One or more planned operations did not succeed', operations: r.operations };
+    const status = states.every(s => s === 'succeeded') ? 'Imported'
+      : states.some(s => s === 'succeeded' || s === 'unknown') ? 'Partial / uncertain'
+      : 'Failed';
+    if (status === 'Imported') {
+      return { ...r, status, reason: 'All required import operations completed successfully.' };
+    }
+    const describe = (state: string): string => {
+      const names = r.operations
+        .filter((id, i) => states[i] === state)
+        .map(id => {
+          const op = plan.operations.find(o => o.id === id);
+          return op ? labels[op.table] || 'Record' : 'Record';
+        });
+      return Array.from(new Set(names)).join(', ');
+    };
+    const details: string[] = [];
+    const successful = states.filter(s => s === 'succeeded').length;
+    if (successful > 0) details.push(successful + ' of ' + states.length + ' required operations completed.');
+    if (states.includes('failed')) details.push('Failed: ' + describe('failed') + '.');
+    if (states.includes('blocked')) details.push('Not attempted: ' + describe('blocked') + '.');
+    if (states.includes('unknown')) details.push('Could not verify: ' + describe('unknown') + '.');
+    details.push('Contact your administrator before retrying.');
+    return { ...r, status, reason: details.join(' ') };
   });
   const count = (s: string): number => rows.filter(r => r.status === s).length;
   const imported = count('Imported'), unchanged = count('Unchanged'), rejected = count('Rejected'), review = count('Needs review'), failed = count('Failed'), partial = count('Partial / uncertain');
