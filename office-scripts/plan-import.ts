@@ -1,4 +1,4 @@
-// YDM - Plan Import | v2 | dynamic Incident resolution | restricted synthetic prototype.
+// YDM - Plan Import | v2 | dynamic Incident resolution.
 // No I/O or workbook writes. All Dataverse calls belong to Power Automate.
 type Value = string | number | boolean | null;
 type Fields = { [name: string]: Value };
@@ -20,20 +20,23 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
   const preview = JSON.parse(previewJson) as Preview;
   const config = JSON.parse(configurationJson) as Configuration;
   const agency = guid(agencyId);
-  if (agency !== guid(config.approvedAgencyId)) throw new Error('Batch agency is outside the approved test scope');
+  if (agency !== guid(config.approvedAgencyId)) throw new Error('Batch agency does not match the approved agency');
   guid(config.ownerTeamId);
   if (preview.version !== 2 || !['People', 'Incidents'].includes(preview.recordType) || !Array.isArray(preview.rows) || preview.rows.length !== preview.total || preview.total < 1 || preview.total > 100) throw new Error('Invalid validation snapshot');
   const valid = preview.rows.filter(r => Array.isArray(r.errors) && r.errors.length === 0);
   if (valid.length !== preview.accepted || preview.rejected !== preview.total - valid.length || valid.length < 1 || new Set(preview.rows.map(r => r.row)).size !== preview.total) throw new Error('Snapshot count mismatch');
-  // This is a test scope guard, not an authorisation or snapshot-integrity mechanism.
+  // Recheck essential data constraints before resolving lookups or planning writes.
   for (const r of valid) {
-    if (preview.recordType === 'People' && (r.first_name !== 'Demo' || !/^Northbridge[A-Za-z0-9_-]+$/.test(r.last_name))) throw new Error('Only Demo Northbridge synthetic people are permitted');
-    if (r.address_line1 && (!r.address_line1.startsWith('[SYNTHETIC]') || r.town !== 'Northbridge' || !r.postcode.startsWith('ZZ'))) throw new Error('Only tagged synthetic addresses are permitted');
+    if (preview.recordType === 'People' && (!validName(r.first_name) || !validName(r.last_name) || !validDob(r.dob))) throw new Error('Submit a fresh snapshot with valid Person identity');
+    if (r.address_line1) {
+      if (!r.town || !/^(?:GIR 0AA|[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2})$/.test(r.postcode) || r.address_line1.length > 200 || r.address_line2.length > 200 || r.town.length > 100) throw new Error('Invalid structured address');
+      if (preview.recordType === 'People' && ![374200000, 374200001, 374200002, 374200003, 977140001].includes(r.address_type as number)) throw new Error('Valid address type required');
+    } else if (r.address_line2 || r.town || r.postcode) throw new Error('Incomplete structured address');
     if (preview.recordType === 'Incidents') {
-      if (!r.location_text.startsWith('[SYNTHETIC]') && !r.summary.startsWith('[SYNTHETIC]') && !r.address_line1.startsWith('[SYNTHETIC]')) throw new Error('Only tagged synthetic incidents are permitted');
-      if (!/^SYNTH-[A-Z0-9_-]{1,14}$/.test(r.incident_number) || !/^[A-Z0-9]{1,5}$/.test(r.workstream) || !Number.isFinite(Date.parse(r.occurred_on))) throw new Error('Submit a fresh incident snapshot with a stable synthetic Incident Number, workstream and date');
+      if (!r.location_text && !r.summary && !r.address_line1) throw new Error('Location, summary or structured address required');
+      if (!r.incident_number.trim() || r.incident_number.length > 20 || /[\u0000-\u001F\u007F]/.test(r.incident_number) || r.incident_number !== r.incident_number.toUpperCase() || !/^[A-Z0-9]{1,5}$/.test(r.workstream) || !r.sector.trim() || !Number.isFinite(Date.parse(r.occurred_on)) || Date.parse(r.occurred_on) > Date.now() || r.incident_type === null) throw new Error('Submit a fresh incident snapshot with a stable Incident Number, workstream, sector, incident type and valid date');
       if (r.person_source_id || r.first_name || r.last_name || r.dob || r.role !== null) {
-        if (r.first_name !== 'Demo' || !/^Northbridge[A-Za-z0-9_-]+$/.test(r.last_name) || !/^\d{4}-\d{2}-\d{2}$/.test(r.dob) || r.role === null) throw new Error('Submit a fresh incident snapshot with synthetic linked Person identity');
+        if (!/^[A-Z0-9_-]{1,60}$/.test(r.person_source_id) || !validName(r.first_name) || !validName(r.last_name) || !validDob(r.dob) || ![374200000, 374200001, 374200002, 374200003, 374200004].includes(r.role as number)) throw new Error('Submit a fresh incident snapshot with valid linked Person identity and role');
       }
     }
   }
@@ -169,7 +172,7 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
         if (!sector) review('Sector required');
         if (r.role !== null) {
           const p = exactlyOne(get(involvedQuery(r)), 'Involved person'); assertAgency(p);
-          if (p['ydm_firstname'] !== 'Demo' || !/^Northbridge[A-Za-z0-9_-]+$/.test(String(p['ydm_lastname'] || '')) || String(p['ydm_dateofbirth'] || '').slice(0, 10) !== r.dob) review('Involved Person identity does not match a synthetic fixture');
+          if (norm(String(p['ydm_firstname'] || '')) !== norm(r.first_name) || norm(String(p['ydm_lastname'] || '')) !== norm(r.last_name) || String(p['ydm_dateofbirth'] || '').slice(0, 10) !== r.dob) review('Involved Person identity does not match the supplied name and DOB');
           involved = rowId(p, 'ydm_persons');
         }
         if (r.role !== null && peers.some(x => x.role !== null && identity(x) === identity(r) && x.role !== r.role)) review('Conflicting involvement roles');
@@ -256,6 +259,12 @@ function metadata(): { [table: string]: Metadata } {
     ydm_sectors: { entity: 'ydm_sector', id: 'ydm_sectorid', cols: ['ydm_sectorid', 'ydm_name', 'ydm_code'] },
     ydm_workstreams: { entity: 'ydm_workstream', id: 'ydm_workstreamid', cols: ['ydm_workstreamid', 'ydm_prefix', 'ydm_isactive'] }
   };
+}
+function validName(s: string): boolean { return typeof s === 'string' && s.trim().length > 0 && s.length <= 100; }
+function validDob(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s && s <= new Date().toISOString().slice(0, 10);
 }
 function guid(s: string): string { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) throw new Error('Invalid GUID'); return s.toLowerCase(); }
 function norm(s: string): string { return s.trim().toLowerCase().replace(/\s+/g, ' '); }

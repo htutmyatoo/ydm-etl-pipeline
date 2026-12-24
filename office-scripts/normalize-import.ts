@@ -58,15 +58,14 @@ function main(workbook: ExcelScript.Workbook, format: string, rawText: string, r
             if (!Object.prototype.hasOwnProperty.call(labels, s)) { errors.push('Unknown ' + key); return null; } return labels[s];
         };
         const row: ResultRow = { row: i + 1, source_id: normId, first_name: '', last_name: '', dob: '', gender: null, education: null, occurred_on: '', incident_type: null, incident_status: null, incident_number: '', workstream: '', sector: bounded('sector', 100), location_text: '', summary: '', address_line1: bounded('address_line1', 200), address_line2: bounded('address_line2', 200), town: bounded('town', 100), postcode: val('postcode').toUpperCase().replace(/\s/g, ''), address_type: null, person_source_id: '', role: null, errors };
-        if (row.postcode) { if (!/^ZZ[0-9A-Z]{2,7}$/.test(row.postcode)) errors.push('Use fictional ZZ postcode'); else row.postcode = row.postcode.slice(0, -3) + ' ' + row.postcode.slice(-3); }
-        if (row.address_line1) { if (!/^\[SYNTHETIC\]/i.test(row.address_line1)) errors.push('Address must be tagged [SYNTHETIC]'); if (row.town !== 'Northbridge') errors.push('Use fictional town Northbridge'); if (!row.postcode) errors.push('Address needs synthetic postcode'); }
+        if (row.postcode) { if (!/^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2})$/.test(row.postcode)) errors.push('Invalid UK postcode format'); else row.postcode = row.postcode.slice(0, -3) + ' ' + row.postcode.slice(-3); }
+        if (row.address_line1) { if (!row.town || !row.postcode) errors.push('Town and postcode are required for a structured address'); }
         else if (row.address_line2 || row.town || row.postcode) errors.push('Incomplete structured address');
         if (recordType === 'People') {
             row.first_name = bounded('first_name', 100); row.last_name = bounded('last_name', 100);
             if (!row.first_name || !row.last_name) errors.push('First and last name required');
             row.dob = dateOnly(val('dob'));
-            const cutoff = new Date(); cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 9);
-            if (!row.dob || row.dob > cutoff.toISOString().slice(0, 10)) errors.push('Invalid DOB or age below 9 (synthetic test rule)');
+            if (!row.dob || row.dob > new Date().toISOString().slice(0, 10)) errors.push('Invalid or future date of birth');
             row.gender = choice('gender', { 'male': 374200000, 'm': 374200000, 'female': 374200001, 'f': 374200001, 'non-binary': 374200002, 'not known': 374200003, 'prefer not to say': 374200004 });
             row.education = choice('education', { 'in education or training': 374200000, 'currently excluded': 374200001, 'neet': 374200002, 'home educated': 374200003, 'unknown': 374200004 });
             row.address_type = choice('address_type', { 'home': 374200000, 'associated': 374200001, 'school': 374200002, 'frequented': 374200003, 'relative': 977140001 });
@@ -77,15 +76,21 @@ function main(workbook: ExcelScript.Workbook, format: string, rawText: string, r
             row.incident_type = choice('incident_type', { 'asb': 374200000, 'anti-social behaviour': 374200000, 'criminal damage': 374200001, 'assault': 374200002, 'robbery': 374200003, 'theft': 374200004, 'public order': 374200005, 'drugs': 374200006, 'weapons possession': 374200007, 'vehicle-related': 374200008, 'fire-setting': 374200009, 'other': 374200010 });
             if (row.incident_type === null) errors.push('Incident type required');
             row.incident_status = choice('incident_status', { 'open': 374200000, 'under investigation': 374200001, 'closed': 374200002, 'no further action': 374200003 });
-            row.workstream = bounded('workstream', 5).toUpperCase(); if (!row.workstream || !row.sector) errors.push('Workstream and sector required by import policy');
-            row.incident_number = bounded('incident_number', 20);
+            row.workstream = bounded('workstream', 5).toUpperCase(); if (!/^[A-Z0-9]{1,5}$/.test(row.workstream) || !row.sector) errors.push('Valid workstream and sector required by import policy');
+            row.incident_number = val('incident_number').toUpperCase();
+            if (!row.incident_number || row.incident_number.length > 20 || /[\u0000-\u001F\u007F]/.test(row.incident_number)) errors.push('A stable Incident Number (max 20 characters) is required');
             row.location_text = bounded('location_text', 300); row.summary = bounded('summary', 4000);
-            if (row.location_text && !row.location_text.startsWith('[SYNTHETIC]')) errors.push('Location must be tagged [SYNTHETIC]');
-            if (row.summary && !row.summary.startsWith('[SYNTHETIC]')) errors.push('Summary must be tagged [SYNTHETIC]');
+            if (!row.location_text && !row.summary && !row.address_line1) errors.push('Location, summary or structured address required');
             row.person_source_id = val('person_source_id').toUpperCase();
             if (row.person_source_id && !/^[A-Z0-9_-]{1,60}$/.test(row.person_source_id)) errors.push('Invalid linked person source ID');
             row.role = choice('role', { 'suspect': 374200000, 'victim': 374200001, 'witness': 374200002, 'involved': 374200003, 'reported by': 374200004 });
-            if (Boolean(row.person_source_id) !== (row.role !== null)) errors.push('Person source ID and role must be supplied together');
+            // An involvement must resolve to an existing person in the batch agency.
+            row.first_name = bounded('first_name', 100); row.last_name = bounded('last_name', 100);
+            const dobText = val('dob');
+            row.dob = dateOnly(dobText);
+            if (row.person_source_id || row.first_name || row.last_name || dobText || row.role !== null) {
+                if (!row.person_source_id || !row.first_name || !row.last_name || !row.dob || row.dob > new Date().toISOString().slice(0, 10) || row.role === null) errors.push('Involvement requires Person source ID, first name, last name, valid non-future DOB and role');
+            }
         }
         return row;
     });
