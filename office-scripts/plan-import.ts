@@ -287,8 +287,6 @@ function ukDate(iso: string): string {
   return new Date(date.getTime() + (bst ? 3600000 : 0)).toISOString().slice(0, 10);
 }
 
-// Fixture safeguards are not a detector of real personal data. Keep these rules
-// identical in Normalize Import and Plan Import; standard validation still applies.
 function syntheticViolations(row: { first_name: string; last_name: string; dob: string; person_source_id: string; role: number | null; address_line1: string; address_line2: string; town: string; postcode: string; incident_number: string; location_text: string; summary: string; }, recordType: string): string[] {
   const errors: string[] = [];
   const tagged = (value: string): boolean => /^\[SYNTHETIC\]/i.test(value);
