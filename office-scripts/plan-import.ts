@@ -4,7 +4,7 @@ type Value = string | number | boolean | null;
 type Fields = { [name: string]: Value };
 interface Row { row: number; source_id: string; first_name: string; last_name: string; dob: string; gender: number | null; education: number | null; occurred_on: string; incident_type: number | null; incident_status: number | null; incident_number: string; workstream: string; sector: string; location_text: string; summary: string; address_line1: string; address_line2: string; town: string; postcode: string; address_type: number | null; person_source_id: string; role: number | null; errors: string[]; }
 interface Preview { version: number; recordType: string; total: number; accepted: number; rejected: number; rows: Row[]; }
-interface Configuration { approvedAgencyId: string; ownerTeamId: string; executeWrites: boolean; executorMode: string; primaryRuleApproved: boolean; incidentWritesApproved: boolean; navigation: { [table: string]: { [column: string]: string } }; }
+interface Configuration { syntheticOnlyImport?: boolean; approvedAgencyId: string; ownerTeamId: string; executeWrites: boolean; executorMode: string; primaryRuleApproved: boolean; incidentWritesApproved: boolean; navigation: { [table: string]: { [column: string]: string } }; }
 interface Query { id: string; table: string; fetchXml: string; }
 interface LookupResult { id: string; status: string; complete: boolean; records: Fields[]; }
 interface Binding { column: string; target: string; id: string; }
@@ -27,6 +27,11 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
   if (valid.length !== preview.accepted || preview.rejected !== preview.total - valid.length || valid.length < 1 || new Set(preview.rows.map(r => r.row)).size !== preview.total) throw new Error('Snapshot count mismatch');
   // Recheck essential data constraints before resolving lookups or planning writes.
   for (const r of valid) {
+    // Only an explicit boolean false disables the fixture checks. Re-evaluate at Confirm.
+    if (config.syntheticOnlyImport !== false) {
+      const violations = syntheticViolations(r, preview.recordType);
+      if (violations.length) throw new Error('Row ' + r.row + ': ' + violations.join('; '));
+    }
     if (preview.recordType === 'People' && (!validName(r.first_name) || !validName(r.last_name) || !validDob(r.dob))) throw new Error('Submit a fresh snapshot with valid Person identity');
     if (r.address_line1) {
       if (!r.town || !/^(?:GIR 0AA|[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2})$/.test(r.postcode) || r.address_line1.length > 200 || r.address_line2.length > 200 || r.town.length > 100) throw new Error('Invalid structured address');
@@ -280,4 +285,21 @@ function ukDate(iso: string): string {
   const lastSunday = (month: number): number => { const d = new Date(Date.UTC(year, month + 1, 0, 1)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.getTime(); };
   const bst = date.getTime() >= lastSunday(2) && date.getTime() < lastSunday(9);
   return new Date(date.getTime() + (bst ? 3600000 : 0)).toISOString().slice(0, 10);
+}
+
+// Fixture safeguards are not a detector of real personal data. Keep these rules
+// identical in Normalize Import and Plan Import; standard validation still applies.
+function syntheticViolations(row: { first_name: string; last_name: string; dob: string; person_source_id: string; role: number | null; address_line1: string; address_line2: string; town: string; postcode: string; incident_number: string; location_text: string; summary: string; }, recordType: string): string[] {
+  const errors: string[] = [];
+  const tagged = (value: string): boolean => /^\[SYNTHETIC\]/i.test(value);
+  const hasPerson = recordType === 'People' || Boolean(row.person_source_id || row.first_name || row.last_name || row.dob || row.role !== null);
+  if (hasPerson && !((/^Demo$/i.test(row.first_name) && /^Northbridge[A-Za-z0-9_-]+$/i.test(row.last_name)) || (/^Testimp$/i.test(row.first_name) && /^ZzTest[A-Za-z0-9_-]+$/i.test(row.last_name)))) errors.push('Synthetic mode: use an approved synthetic person name');
+  if (row.postcode && !/^ZZ/i.test(row.postcode)) errors.push('Synthetic mode: use a fictional ZZ postcode');
+  if ((row.address_line1 || row.address_line2 || row.town || row.postcode) && (!tagged(row.address_line1) || !row.postcode)) errors.push('Synthetic mode: structured address requires [SYNTHETIC] and a fictional postcode');
+  if (recordType === 'Incidents') {
+    if (!/^(?:SYNTH|TEST)-[A-Z0-9_-]+$/.test(row.incident_number)) errors.push('Synthetic mode: incident number must start with SYNTH- or TEST-');
+    if (row.location_text && !tagged(row.location_text)) errors.push('Synthetic mode: location must be tagged [SYNTHETIC]');
+    if (row.summary && !tagged(row.summary)) errors.push('Synthetic mode: summary must be tagged [SYNTHETIC]');
+  }
+  return errors;
 }

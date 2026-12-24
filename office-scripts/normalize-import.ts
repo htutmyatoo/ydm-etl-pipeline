@@ -2,7 +2,7 @@ type Cell = string | number | boolean | null;
 type Row = { [key: string]: Cell };
 type Profile = { [key: string]: string };
 interface ResultRow { row: number; source_id: string; first_name: string; last_name: string; dob: string; gender: number | null; education: number | null; occurred_on: string; incident_type: number | null; incident_status: number | null; incident_number: string; workstream: string; sector: string; location_text: string; summary: string; address_line1: string; address_line2: string; town: string; postcode: string; address_type: number | null; person_source_id: string; role: number | null; errors: string[]; }
-function main(workbook: ExcelScript.Workbook, format: string, rawText: string, recordType: string, mappingJson: string): string {
+function main(workbook: ExcelScript.Workbook, format: string, rawText: string, recordType: string, mappingJson: string, syntheticOnlyImport: boolean = true): string {
   let rows: Row[];
   if (format === 'xlsx') {
     const sheet = workbook.getWorksheet('Data');
@@ -42,6 +42,7 @@ function main(workbook: ExcelScript.Workbook, format: string, rawText: string, r
   if (missing.length) throw new Error('Missing required columns: ' + missing.join(', '));
   const unmapped = headers.filter(h => !used.has(h));
   const seen: { [key: string]: number } = {};
+  const syntheticRejected = new Set<number>();
   const result: ResultRow[] = rows.map((r, i) => {
     const errors: string[] = [];
     const val = (key: string): string => {
@@ -92,6 +93,13 @@ function main(workbook: ExcelScript.Workbook, format: string, rawText: string, r
         if (!row.person_source_id || !row.first_name || !row.last_name || !row.dob || row.dob > new Date().toISOString().slice(0, 10) || row.role === null) errors.push('Involvement requires Person source ID, first name, last name, valid non-future DOB and role');
       }
     }
+    if (syntheticOnlyImport !== false) {
+      const violations = syntheticViolations(row, recordType);
+      if (violations.length) {
+        errors.push(...violations);
+        syntheticRejected.add(row.row);
+      }
+    }
     return row;
   });
   result.forEach(r => {
@@ -112,6 +120,9 @@ function main(workbook: ExcelScript.Workbook, format: string, rawText: string, r
     }
   });
 
+  // Do not copy nonconforming fixture data into the persisted validation preview.
+  // Keep row numbers and safe error descriptions so the existing UI can report rejections.
+  const previewRows = result.map(r => syntheticRejected.has(r.row) ? redactRejectedRow(r) : r);
   return JSON.stringify({
     version: 2,
     recordType,
@@ -119,7 +130,7 @@ function main(workbook: ExcelScript.Workbook, format: string, rawText: string, r
     accepted: result.filter(r => !r.errors.length).length,
     rejected: result.filter(r => r.errors.length).length,
     unmapped_columns: unmapped,
-    rows: result
+    rows: previewRows
   });
 }
 function header(s: string): string { return s.trim().toLowerCase().replace(/[^a-z0-9]/g, ''); }
@@ -148,4 +159,24 @@ function incidentDate(s: string): string {
   const m = /^(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})[ T](\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:\d{2})$/.exec(s);
   if (!m) return ''; const day = dateOnly(m[1]); if (!day || +m[2] > 23 || +m[3] > 59 || +(m[4] || '0') > 59) return '';
   const d = new Date(day + 'T' + m[2] + ':' + m[3] + ':' + (m[4] || '00') + m[5]); return isNaN(d.getTime()) ? '' : d.toISOString();
+}
+
+// Fixture safeguards are not a detector of real personal data. Keep these rules
+// identical in Normalize Import and Plan Import; standard validation still applies.
+function syntheticViolations(row: { first_name: string; last_name: string; dob: string; person_source_id: string; role: number | null; address_line1: string; address_line2: string; town: string; postcode: string; incident_number: string; location_text: string; summary: string; }, recordType: string): string[] {
+  const errors: string[] = [];
+  const tagged = (value: string): boolean => /^\[SYNTHETIC\]/i.test(value);
+  const hasPerson = recordType === 'People' || Boolean(row.person_source_id || row.first_name || row.last_name || row.dob || row.role !== null);
+  if (hasPerson && !((/^Demo$/i.test(row.first_name) && /^Northbridge[A-Za-z0-9_-]+$/i.test(row.last_name)) || (/^Testimp$/i.test(row.first_name) && /^ZzTest[A-Za-z0-9_-]+$/i.test(row.last_name)))) errors.push('Synthetic mode: use an approved synthetic person name');
+  if (row.postcode && !/^ZZ/i.test(row.postcode)) errors.push('Synthetic mode: use a fictional ZZ postcode');
+  if ((row.address_line1 || row.address_line2 || row.town || row.postcode) && (!tagged(row.address_line1) || !row.postcode)) errors.push('Synthetic mode: structured address requires [SYNTHETIC] and a fictional postcode');
+  if (recordType === 'Incidents') {
+    if (!/^(?:SYNTH|TEST)-[A-Z0-9_-]+$/.test(row.incident_number)) errors.push('Synthetic mode: incident number must start with SYNTH- or TEST-');
+    if (row.location_text && !tagged(row.location_text)) errors.push('Synthetic mode: location must be tagged [SYNTHETIC]');
+    if (row.summary && !tagged(row.summary)) errors.push('Synthetic mode: summary must be tagged [SYNTHETIC]');
+  }
+  return errors;
+}
+function redactRejectedRow(r: ResultRow): ResultRow {
+  return { row: r.row, source_id: '', first_name: '', last_name: '', dob: '', gender: null, education: null, occurred_on: '', incident_type: null, incident_status: null, incident_number: '', workstream: '', sector: '', location_text: '', summary: '', address_line1: '', address_line2: '', town: '', postcode: '', address_type: null, person_source_id: '', role: null, errors: r.errors };
 }
