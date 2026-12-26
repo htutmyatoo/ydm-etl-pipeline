@@ -1,10 +1,10 @@
-// YDM - Plan Import | v2 | dynamic Incident resolution | restricted synthetic prototype.
+// YDM - Plan Import | v2 | dynamic Incident resolution.
 // No I/O or workbook writes. All Dataverse calls belong to Power Automate.
 type Value = string | number | boolean | null;
 type Fields = { [name: string]: Value };
 interface Row { row: number; source_id: string; first_name: string; last_name: string; dob: string; gender: number | null; education: number | null; occurred_on: string; incident_type: number | null; incident_status: number | null; incident_number: string; workstream: string; sector: string; location_text: string; summary: string; address_line1: string; address_line2: string; town: string; postcode: string; address_type: number | null; person_source_id: string; role: number | null; errors: string[]; }
 interface Preview { version: number; recordType: string; total: number; accepted: number; rejected: number; rows: Row[]; }
-interface Configuration { approvedAgencyId: string; ownerTeamId: string; executeWrites: boolean; executorMode: string; primaryRuleApproved: boolean; incidentWritesApproved: boolean; navigation: { [table: string]: { [column: string]: string } }; }
+interface Configuration { syntheticOnlyImport?: boolean; approvedAgencyId: string; ownerTeamId: string; executeWrites: boolean; executorMode: string; primaryRuleApproved: boolean; incidentWritesApproved: boolean; navigation: { [table: string]: { [column: string]: string } }; }
 interface Query { id: string; table: string; fetchXml: string; }
 interface LookupResult { id: string; status: string; complete: boolean; records: Fields[]; }
 interface Binding { column: string; target: string; id: string; }
@@ -20,20 +20,28 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
   const preview = JSON.parse(previewJson) as Preview;
   const config = JSON.parse(configurationJson) as Configuration;
   const agency = guid(agencyId);
-  if (agency !== guid(config.approvedAgencyId)) throw new Error('Batch agency is outside the approved test scope');
+  if (agency !== guid(config.approvedAgencyId)) throw new Error('Batch agency does not match the approved agency');
   guid(config.ownerTeamId);
   if (preview.version !== 2 || !['People', 'Incidents'].includes(preview.recordType) || !Array.isArray(preview.rows) || preview.rows.length !== preview.total || preview.total < 1 || preview.total > 100) throw new Error('Invalid validation snapshot');
   const valid = preview.rows.filter(r => Array.isArray(r.errors) && r.errors.length === 0);
   if (valid.length !== preview.accepted || preview.rejected !== preview.total - valid.length || valid.length < 1 || new Set(preview.rows.map(r => r.row)).size !== preview.total) throw new Error('Snapshot count mismatch');
-  // This is a test scope guard, not an authorisation or snapshot-integrity mechanism.
+  // Recheck essential data constraints before resolving lookups or planning writes.
   for (const r of valid) {
-    if (preview.recordType === 'People' && (r.first_name !== 'Demo' || !/^Northbridge[A-Za-z0-9_-]+$/.test(r.last_name))) throw new Error('Only Demo Northbridge synthetic people are permitted');
-    if (r.address_line1 && (!r.address_line1.startsWith('[SYNTHETIC]') || r.town !== 'Northbridge' || !r.postcode.startsWith('ZZ'))) throw new Error('Only tagged synthetic addresses are permitted');
+    // Only an explicit boolean false disables the fixture checks. Re-evaluate at Confirm.
+    if (config.syntheticOnlyImport !== false) {
+      const violations = syntheticViolations(r, preview.recordType);
+      if (violations.length) throw new Error('Row ' + r.row + ': ' + violations.join('; '));
+    }
+    if (preview.recordType === 'People' && (!validName(r.first_name) || !validName(r.last_name) || !validDob(r.dob))) throw new Error('Submit a fresh snapshot with valid Person identity');
+    if (r.address_line1) {
+      if (!r.town || !/^(?:GIR 0AA|[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2})$/.test(r.postcode) || r.address_line1.length > 200 || r.address_line2.length > 200 || r.town.length > 100) throw new Error('Invalid structured address');
+      if (preview.recordType === 'People' && ![374200000, 374200001, 374200002, 374200003, 977140001].includes(r.address_type as number)) throw new Error('Valid address type required');
+    } else if (r.address_line2 || r.town || r.postcode) throw new Error('Incomplete structured address');
     if (preview.recordType === 'Incidents') {
-      if (!r.location_text.startsWith('[SYNTHETIC]') && !r.summary.startsWith('[SYNTHETIC]') && !r.address_line1.startsWith('[SYNTHETIC]')) throw new Error('Only tagged synthetic incidents are permitted');
-      if (!/^SYNTH-[A-Z0-9_-]{1,14}$/.test(r.incident_number) || !/^[A-Z0-9]{1,5}$/.test(r.workstream) || !Number.isFinite(Date.parse(r.occurred_on))) throw new Error('Submit a fresh incident snapshot with a stable synthetic Incident Number, workstream and date');
+      if (!r.location_text && !r.summary && !r.address_line1) throw new Error('Location, summary or structured address required');
+      if (!r.incident_number.trim() || r.incident_number.length > 20 || /[\u0000-\u001F\u007F]/.test(r.incident_number) || r.incident_number !== r.incident_number.toUpperCase() || !/^[A-Z0-9]{1,5}$/.test(r.workstream) || !r.sector.trim() || !Number.isFinite(Date.parse(r.occurred_on)) || Date.parse(r.occurred_on) > Date.now() || r.incident_type === null) throw new Error('Submit a fresh incident snapshot with a stable Incident Number, workstream, sector, incident type and valid date');
       if (r.person_source_id || r.first_name || r.last_name || r.dob || r.role !== null) {
-        if (r.first_name !== 'Demo' || !/^Northbridge[A-Za-z0-9_-]+$/.test(r.last_name) || !/^\d{4}-\d{2}-\d{2}$/.test(r.dob) || r.role === null) throw new Error('Submit a fresh incident snapshot with synthetic linked Person identity');
+        if (!/^[A-Z0-9_-]{1,60}$/.test(r.person_source_id) || !validName(r.first_name) || !validName(r.last_name) || !validDob(r.dob) || ![374200000, 374200001, 374200002, 374200003, 374200004].includes(r.role as number)) throw new Error('Submit a fresh incident snapshot with valid linked Person identity and role');
       }
     }
   }
@@ -169,7 +177,7 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
         if (!sector) review('Sector required');
         if (r.role !== null) {
           const p = exactlyOne(get(involvedQuery(r)), 'Involved person'); assertAgency(p);
-          if (p['ydm_firstname'] !== 'Demo' || !/^Northbridge[A-Za-z0-9_-]+$/.test(String(p['ydm_lastname'] || '')) || String(p['ydm_dateofbirth'] || '').slice(0, 10) !== r.dob) review('Involved Person identity does not match a synthetic fixture');
+          if (norm(String(p['ydm_firstname'] || '')) !== norm(r.first_name) || norm(String(p['ydm_lastname'] || '')) !== norm(r.last_name) || String(p['ydm_dateofbirth'] || '').slice(0, 10) !== r.dob) review('Involved Person identity does not match the supplied name and DOB');
           involved = rowId(p, 'ydm_persons');
         }
         if (r.role !== null && peers.some(x => x.role !== null && identity(x) === identity(r) && x.role !== r.role)) review('Conflicting involvement roles');
@@ -219,27 +227,72 @@ function main(workbook: ExcelScript.Workbook, mode: string, previewJson: string,
       }
       if (linkRequired && preview.recordType === 'People') use(add('ydm_personaddresses', r.source_id + '|' + address, { ydm_name: r.first_name + ' ' + r.last_name + ' - address', ydm_addresstype: r.address_type, ydm_isprimary: primary }, [bind('ydm_personid', 'ydm_persons', mainId), bind('ydm_addressid', 'ydm_addresses', address)], dep(mainId).concat(dep(address))));
       if (linkRequired && preview.recordType === 'Incidents') use(add('ydm_incidentinvolvements', mainId + '|' + involved, { ydm_name: ref + ' - ' + r.first_name + ' ' + r.last_name, ydm_role: r.role, ydm_occurredon: r.occurred_on }, [bind('ydm_incidentid', 'ydm_incidents', mainId), bind('ydm_personid', 'ydm_persons', involved), bind('ydm_sectorid', 'ydm_sectors', sector)], dep(mainId)));
-      decisions.push({ row: r.row, status: used.length ? 'Planned' : 'Unchanged', reason: '', operations: Array.from(new Set(used)) });
+      decisions.push({ row: r.row, status: used.length ? 'Planned' : 'Unchanged', reason: used.length ? 'Planned for import execution.' : 'Matching records already exist. No new records are required.', operations: Array.from(new Set(used)) });
     } catch (e) {
       const reason = (e as Error).message;
       if (!reason.startsWith('REVIEW: ')) throw e;
       operations.splice(start); // No writes have happened; discard only this row's new plan entries.
-      decisions.push({ row: r.row, status: 'Needs review', reason: reason.slice(8), operations: [] });
+      decisions.push({ row: r.row, status: 'Needs review', reason: explainReview(reason.slice(8)), operations: [] });
     }
   }
   const executable = config.executorMode === 'typed' || (config.executorMode === 'generic' && operations.every(o => o.bindings.every(b => Boolean((config.navigation[o.table] || {})[b.column]))));
   const manifest = { version: 2, operations: operations.map(o => ({ id: o.id, table: o.table, dependsOn: o.dependsOn })), decisions };
   return JSON.stringify({ version: 2, executable, operations, decisions, manifest } as Plan);
 }
+function explainReview(reason: string): string {
+  const guidance: { [key: string]: string } = {
+    'Involved person not uniquely resolved': 'Check that the person exists in your agency and that the supplied name and date of birth match.',
+    'Involved Person identity does not match the supplied name and DOB': 'Check the supplied person details against the existing record.',
+    'Multiple person candidates': 'Ask your administrator to resolve the duplicate person records.',
+    'Name matches but DOB differs or is missing': 'Verify the date of birth before importing this person.',
+    'Existing person attributes conflict or are missing': 'Review the existing person details before importing.',
+    'Sector not uniquely resolved': 'Check the sector against the approved sector list.',
+    'Active Workstream not uniquely resolved': 'Check that the selected workstream is active and valid.',
+    'Ambiguous or differently specified address': 'Check the structured address against existing records.',
+    'Existing incident conflicts with supplied facts': 'Review the existing incident and the information in your file.',
+    'Agency mismatch or inaccessible lookup': 'Contact your administrator to review the agency or access permissions.',
+    'Inactive record requires review': 'Contact your administrator to review the inactive record.',
+    'Conflicting rows with the same source ID': 'Check for conflicting entries in your file.'
+  };
+  return reason + '. ' + (guidance[reason] || 'Review this record with your administrator.');
+}
 function summarise(plan: Plan, writes: WriteResult[]): { version: number; total: number; imported: number; unchanged: number; rejected: number; review: number; failed: number; partial: number; status: string; rows: Decision[]; writes: WriteResult[] } {
   if (plan.version !== 2 || !Array.isArray(plan.operations) || !Array.isArray(plan.decisions) || !Array.isArray(writes)) throw new Error('Invalid summarisation input');
   const actual = new Map<string, string>();
   for (const w of writes) { if (w.id === 'start') continue; if (!plan.operations.some(o => o.id === w.id) || actual.has(w.id)) throw new Error('Unexpected write outcome'); actual.set(w.id, w.status === 'succeeded' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(w.recordId) ? 'succeeded' : w.status === 'blocked' ? 'blocked' : w.status === 'failed' ? 'failed' : 'unknown'); }
+  const labels: { [table: string]: string } = {
+    ydm_persons: 'Person',
+    ydm_addresses: 'Address',
+    ydm_personaddresses: 'Person-address relationship',
+    ydm_incidents: 'Incident',
+    ydm_incidentinvolvements: 'Incident involvement'
+  };
   const rows = plan.decisions.map(r => {
     if (r.status !== 'Planned') return r;
     const states = r.operations.map(id => actual.get(id) || 'unknown');
-    const status = states.every(s => s === 'succeeded') ? 'Imported' : states.some(s => s === 'succeeded' || s === 'unknown') ? 'Partial / uncertain' : 'Failed';
-    return { row: r.row, status, reason: status === 'Imported' ? '' : 'One or more planned operations did not succeed', operations: r.operations };
+    const status = states.every(s => s === 'succeeded') ? 'Imported'
+      : states.some(s => s === 'succeeded' || s === 'unknown') ? 'Partial / uncertain'
+      : 'Failed';
+    if (status === 'Imported') {
+      return { ...r, status, reason: 'All required import operations completed successfully.' };
+    }
+    const describe = (state: string): string => {
+      const names = r.operations
+        .filter((id, i) => states[i] === state)
+        .map(id => {
+          const op = plan.operations.find(o => o.id === id);
+          return op ? labels[op.table] || 'Record' : 'Record';
+        });
+      return Array.from(new Set(names)).join(', ');
+    };
+    const details: string[] = [];
+    const successful = states.filter(s => s === 'succeeded').length;
+    if (successful > 0) details.push(successful + ' of ' + states.length + ' required operations completed.');
+    if (states.includes('failed')) details.push('Failed: ' + describe('failed') + '.');
+    if (states.includes('blocked')) details.push('Not attempted: ' + describe('blocked') + '.');
+    if (states.includes('unknown')) details.push('Could not verify: ' + describe('unknown') + '.');
+    details.push('Contact your administrator before retrying.');
+    return { ...r, status, reason: details.join(' ') };
   });
   const count = (s: string): number => rows.filter(r => r.status === s).length;
   const imported = count('Imported'), unchanged = count('Unchanged'), rejected = count('Rejected'), review = count('Needs review'), failed = count('Failed'), partial = count('Partial / uncertain');
@@ -257,6 +310,12 @@ function metadata(): { [table: string]: Metadata } {
     ydm_workstreams: { entity: 'ydm_workstream', id: 'ydm_workstreamid', cols: ['ydm_workstreamid', 'ydm_prefix', 'ydm_isactive'] }
   };
 }
+function validName(s: string): boolean { return typeof s === 'string' && s.trim().length > 0 && s.length <= 100; }
+function validDob(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s && s <= new Date().toISOString().slice(0, 10);
+}
 function guid(s: string): string { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) throw new Error('Invalid GUID'); return s.toLowerCase(); }
 function norm(s: string): string { return s.trim().toLowerCase().replace(/\s+/g, ' '); }
 function xml(s: string): string { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
@@ -271,4 +330,19 @@ function ukDate(iso: string): string {
   const lastSunday = (month: number): number => { const d = new Date(Date.UTC(year, month + 1, 0, 1)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d.getTime(); };
   const bst = date.getTime() >= lastSunday(2) && date.getTime() < lastSunday(9);
   return new Date(date.getTime() + (bst ? 3600000 : 0)).toISOString().slice(0, 10);
+}
+
+function syntheticViolations(row: { first_name: string; last_name: string; dob: string; person_source_id: string; role: number | null; address_line1: string; address_line2: string; town: string; postcode: string; incident_number: string; location_text: string; summary: string; }, recordType: string): string[] {
+  const errors: string[] = [];
+  const tagged = (value: string): boolean => /^\[SYNTHETIC\]/i.test(value);
+  const hasPerson = recordType === 'People' || Boolean(row.person_source_id || row.first_name || row.last_name || row.dob || row.role !== null);
+  if (hasPerson && !((/^Demo$/i.test(row.first_name) && /^Northbridge[A-Za-z0-9_-]+$/i.test(row.last_name)) || (/^Testimp$/i.test(row.first_name) && /^ZzTest[A-Za-z0-9_-]+$/i.test(row.last_name)))) errors.push('Synthetic mode: use an approved synthetic person name');
+  if (row.postcode && !/^ZZ/i.test(row.postcode)) errors.push('Synthetic mode: use a fictional ZZ postcode');
+  if ((row.address_line1 || row.address_line2 || row.town || row.postcode) && (!tagged(row.address_line1) || !row.postcode)) errors.push('Synthetic mode: structured address requires [SYNTHETIC] and a fictional postcode');
+  if (recordType === 'Incidents') {
+    if (!/^(?:SYNTH|TEST)-[A-Z0-9_-]+$/.test(row.incident_number)) errors.push('Synthetic mode: incident number must start with SYNTH- or TEST-');
+    if (row.location_text && !tagged(row.location_text)) errors.push('Synthetic mode: location must be tagged [SYNTHETIC]');
+    if (row.summary && !tagged(row.summary)) errors.push('Synthetic mode: summary must be tagged [SYNTHETIC]');
+  }
+  return errors;
 }
